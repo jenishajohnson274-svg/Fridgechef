@@ -1,0 +1,21 @@
+# Environment files (never commit private API keys)
+.env
+backend/.env
+
+# SQLite databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Python cache and virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+
+# OS / IDE artifacts
+.DS_Store
+Thumbs.db
