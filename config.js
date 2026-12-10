@@ -8,6 +8,6 @@
 // NEVER put your Gemini API key here — it lives only in Supabase secrets.
 window.FRIDGECHEF_CONFIG = {
   PRODUCTION_API_URL: "https://fridgechef-whee.onrender.com",
-  SUPABASE_URL: "https://YOUR-PROJECT-REF.supabase.co",
-  SUPABASE_ANON_KEY: "YOUR-SUPABASE-ANON-KEY"
+  SUPABASE_URL: "https://fridgechef-smart-pantry.lovable.app",
+  SUPABASE_ANON_KEY: "sb_publishable_NbTe2PtMIRUCy3F_2x1Bqw_JamJ7bEz"
 };
