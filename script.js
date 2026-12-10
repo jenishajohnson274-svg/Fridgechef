@@ -1,6 +1,36 @@
 (() => {
   "use strict";
 
+  /* ==================== ICONS (inline SVG, Lucide) ==================== */
+  const ICONS = {
+    catVeg: '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="vertical-align:-0.125em;flex-shrink:0;pointer-events:none;color:var(--green-700)"><path d="M15 16a1 1 0 0 0-7-7q-4 4-5.987 12.385a.5.5 0 0 0 .602.602Q11 20 15 16l-3-3"/><path d="M15 9q4 4 7 0-3-4-7 0 4-4 0-7-4 3 0 7"/><path d="m8 15-2.58-2.58"/></svg>',
+    catFruit: '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="vertical-align:-0.125em;flex-shrink:0;pointer-events:none;color:var(--red-700)"><path d="M12 6.528V3a1 1 0 0 1 1-1"/><path d="M18.237 21A15 15 0 0 0 22 11a6 6 0 0 0-10-4.472A6 6 0 0 0 2 11a15.1 15.1 0 0 0 3.763 10 3 3 0 0 0 3.648.648 5.5 5.5 0 0 1 5.178 0A3 3 0 0 0 18.237 21"/></svg>',
+    catDairy: '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="vertical-align:-0.125em;flex-shrink:0;pointer-events:none;color:var(--ink-500)"><path d="M8 2h8"/><path d="M9 2v2.789a4 4 0 0 1-.672 2.219l-.656.984A4 4 0 0 0 7 10.212V20a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2v-9.789a4 4 0 0 0-.672-2.219l-.656-.984A4 4 0 0 1 15 4.788V2"/><path d="M7 15a6.47 6.47 0 0 1 5 0 6.47 6.47 0 0 0 5 0"/></svg>',
+    catGrain: '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="vertical-align:-0.125em;flex-shrink:0;pointer-events:none;color:var(--amber-700)"><path d="M2 22 16 8"/><path d="M3.47 12.53 5 11l1.53 1.53a3.5 3.5 0 0 1 0 4.94L5 19l-1.53-1.53a3.5 3.5 0 0 1 0-4.94"/><path d="M7.47 8.53 9 7l1.53 1.53a3.5 3.5 0 0 1 0 4.94L9 15l-1.53-1.53a3.5 3.5 0 0 1 0-4.94"/><path d="M11.47 4.53 13 3l1.53 1.53a3.5 3.5 0 0 1 0 4.94L13 11l-1.53-1.53a3.5 3.5 0 0 1 0-4.94"/><path d="M20 2h2v2a4 4 0 0 1-4 4h-2V6a4 4 0 0 1 4-4"/><path d="M11.47 17.47 13 19l-1.53 1.53a3.5 3.5 0 0 1-4.94 0L5 19l1.53-1.53a3.5 3.5 0 0 1 4.94 0"/><path d="M15.47 13.47 17 15l-1.53 1.53a3.5 3.5 0 0 1-4.94 0L9 15l1.53-1.53a3.5 3.5 0 0 1 4.94 0"/><path d="M19.47 9.47 21 11l-1.53 1.53a3.5 3.5 0 0 1-4.94 0L13 11l1.53-1.53a3.5 3.5 0 0 1 4.94 0"/></svg>',
+    catEgg: '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="vertical-align:-0.125em;flex-shrink:0;pointer-events:none;color:var(--orange-700)"><path d="M12 2C8 2 4 8 4 14a8 8 0 0 0 16 0c0-6-4-12-8-12"/></svg>',
+    catMeat: '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="vertical-align:-0.125em;flex-shrink:0;pointer-events:none;color:var(--orange-700)"><path d="M15.4 15.63a7.875 6 135 1 1 6.23-6.23 4.5 3.43 135 0 0-6.23 6.23"/><path d="m8.29 12.71-2.6 2.6a2.5 2.5 0 1 0-1.65 4.65A2.5 2.5 0 1 0 8.7 18.3l2.59-2.59"/></svg>',
+    catSpice: '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="vertical-align:-0.125em;flex-shrink:0;pointer-events:none;color:var(--red-700)"><path d="M12 3q1 4 4 6.5t3 5.5a1 1 0 0 1-14 0 5 5 0 0 1 1-3 1 1 0 0 0 5 0c0-2-1.5-3-1.5-5q0-2 2.5-4"/></svg>',
+    catOther: '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="vertical-align:-0.125em;flex-shrink:0;pointer-events:none;color:var(--ink-500)"><path d="m15 11-1 9"/><path d="m19 11-4-7"/><path d="M2 11h20"/><path d="m3.5 11 1.6 7.4a2 2 0 0 0 2 1.6h9.8a2 2 0 0 0 2-1.6l1.7-7.4"/><path d="M4.5 15.5h15"/><path d="m5 11 4-7"/><path d="m9 11 1 9"/></svg>',
+    catDefault: '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="vertical-align:-0.125em;flex-shrink:0;pointer-events:none;color:var(--green-700)"><path d="M19.496 12a2.5 2.5 0 0 0 .399-2.214A2 2 0 0 0 20.32 6.5 2 2 0 0 0 19 3a2 2 0 0 0-1.5.68 2 2 0 0 0-3.287.424 2.5 2.5 0 0 0-3.189 2.06A3 3 0 0 0 12 12l4-4"/><path d="M4 12a1 1 0 0 0-.99 1.133A9 9 0 0 0 12 21a9 9 0 0 0 8.99-7.867A1 1 0 0 0 20 12z"/><path d="M7 21h10"/><path d="M9.85 6.907A3.5 3.5 0 0 0 5.05 12"/></svg>',
+    expiry: '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="vertical-align:-0.125em;flex-shrink:0;pointer-events:none;color:var(--amber-700)"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M5 3 2 6"/><path d="m22 6-3-3"/><path d="M6.38 18.7 4 21"/><path d="M17.64 18.67 20 21"/></svg>',
+    emptySprout: '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="vertical-align:-0.125em;flex-shrink:0;pointer-events:none;color:var(--green-600)"><path d="M14 9.536V7a4 4 0 0 1 4-4h1.5a.5.5 0 0 1 .5.5V5a4 4 0 0 1-4 4 4 4 0 0 0-4 4c0 2 1 3 1 5a5 5 0 0 1-1 3"/><path d="M4 9a5 5 0 0 1 8 4 5 5 0 0 1-8-4"/><path d="M5 21h14"/></svg>',
+    emptyDone: '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="vertical-align:-0.125em;flex-shrink:0;pointer-events:none;color:var(--green-600)"><path d="M21.801 10A10 10 0 1 1 17 3.335"/><path d="m9 11 3 3L22 4"/></svg>',
+    check: '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="vertical-align:-0.125em;flex-shrink:0;pointer-events:none"><path d="M20 6 9 17l-5-5"/></svg>',
+    warn: '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="vertical-align:-0.125em;flex-shrink:0;pointer-events:none"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>',
+    sparkles: '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="vertical-align:-0.125em;flex-shrink:0;pointer-events:none"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"/><path d="M20 2v4"/><path d="M22 4h-4"/><circle cx="4" cy="20" r="2"/></svg>',
+    heartOn: '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="vertical-align:-0.125em;flex-shrink:0;pointer-events:none;color:#e11d48"><path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"/></svg>',
+    heart: '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="vertical-align:-0.125em;flex-shrink:0;pointer-events:none"><path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"/></svg>',
+    timer: '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="vertical-align:-0.125em;flex-shrink:0;pointer-events:none"><line x1="10" x2="14" y1="2" y2="2"/><line x1="12" x2="15" y1="14" y2="11"/><circle cx="12" cy="14" r="8"/></svg>',
+    gauge: '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="vertical-align:-0.125em;flex-shrink:0;pointer-events:none"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>',
+    utensils: '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="vertical-align:-0.125em;flex-shrink:0;pointer-events:none"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2zm0 0v7"/></svg>',
+    star: '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="vertical-align:-0.125em;flex-shrink:0;pointer-events:none"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z"/></svg>',
+    cost: '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="vertical-align:-0.125em;flex-shrink:0;pointer-events:none"><rect width="20" height="12" x="2" y="6" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg>',
+    party: '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="vertical-align:-0.125em;flex-shrink:0;pointer-events:none"><path d="M10 2.015a3 3 0 0 1 .836 3.216"/><path d="M14.53 8.849c0-.798.37-1.596 1.755-1.596 1.126 0 1.855-.515 1.855-1.684C18.153 2.948 20.6 2 22 2"/><path d="M15 2h.01"/><path d="M21 16h.01"/><path d="M22 11.764a3 3 0 0 0-4.246.247"/><path d="M22 7h.01"/><path d="M3.828 15.828 8.13 20.13"/><path d="m5.46 11.462 7.001 7"/><path d="M6 3h.01"/><path d="M6.591 8.465a1 1 0 0 1 1.585-.249l7.595 7.454a1 1 0 0 1-.341 1.646l-12.134 4.68A1 1 0 0 1 2 20.713L6.54 8.579z"/></svg>',
+    edit: '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="vertical-align:-0.125em;flex-shrink:0;pointer-events:none"><path d="M13 21h8"/><path d="m15 5 4 4"/><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/></svg>',
+    trash: '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="vertical-align:-0.125em;flex-shrink:0;pointer-events:none"><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
+    dices: '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="vertical-align:-0.125em;flex-shrink:0;pointer-events:none"><rect width="12" height="12" x="2" y="10" rx="2" ry="2"/><path d="m17.92 14 3.5-3.5a2.24 2.24 0 0 0 0-3l-5-4.92a2.24 2.24 0 0 0-3 0L10 6"/><path d="M6 18h.01"/><path d="M10 14h.01"/><path d="M15 6h.01"/><path d="M18 9h.01"/></svg>'
+  };
+
   /* ==================== CONSTANTS & STORAGE KEYS ==================== */
   const STORAGE_KEYS = {
     INGREDIENTS: "fridgechef_ingredients_v1",
@@ -11,14 +41,14 @@
   };
 
   const CATEGORY_EMOJIS = {
-    "Vegetables": "🥬",
-    "Fruits": "🍎",
-    "Dairy Products": "🧀",
-    "Grains": "🌾",
-    "Eggs": "🥚",
-    "Meat": "🍗",
-    "Spices": "🌶️",
-    "Others": "🫙"
+    "Vegetables": `${ICONS.catVeg}`,
+    "Fruits": `${ICONS.catFruit}`,
+    "Dairy Products": `${ICONS.catDairy}`,
+    "Grains": `${ICONS.catGrain}`,
+    "Eggs": `${ICONS.catEgg}`,
+    "Meat": `${ICONS.catMeat}`,
+    "Spices": `${ICONS.catSpice}`,
+    "Others": `${ICONS.catOther}`
   };
 
   const INGREDIENT_ALIASES = {
@@ -1030,7 +1060,7 @@
     if (!container) return;
     const toast = document.createElement("div");
     toast.className = `toast ${type}`;
-    const icon = type === "success" ? "✓" : type === "warn" ? "⚠" : "✨";
+    const icon = type === "success" ? `${ICONS.check}` : type === "warn" ? `${ICONS.warn}` : `${ICONS.sparkles}`;
     toast.innerHTML = `<span aria-hidden="true">${icon}</span><span>${escapeHtml(message)}</span>`;
     container.appendChild(toast);
     setTimeout(() => {
@@ -1120,7 +1150,7 @@
             ${match.availableCount}/${match.totalCount} matched (${match.matchPercent}%)
           </span>
           <button type="button" class="recipe-fav-btn ${isFav ? "saved" : ""}" data-fav-toggle="${recipe.id}" aria-label="${isFav ? "Remove from favourites" : "Add to favourites"}" title="${isFav ? "Saved in favourites" : "Save to favourites"}">
-            ${isFav ? "❤️" : "🤍"}
+            ${isFav ? `${ICONS.heartOn}` : `${ICONS.heart}`}
           </button>
           <span class="recipe-cost-pill">Est. ₹${recipe.estimatedCost}</span>
         </div>
@@ -1131,12 +1161,12 @@
           </div>
           <h3 class="recipe-card-title">${escapeHtml(recipe.name)}</h3>
           <div class="recipe-meta-row">
-            <span>⏱️ ${totalTime} min (${recipe.cookTime}m cook)</span>
-            <span>📊 ${escapeHtml(recipe.difficulty)}</span>
-            <span>🍽️ ${recipe.servings} serv</span>
+            <span>${ICONS.timer} ${totalTime} min (${recipe.cookTime}m cook)</span>
+            <span>${ICONS.gauge} ${escapeHtml(recipe.difficulty)}</span>
+            <span>${ICONS.utensils} ${recipe.servings} serv</span>
           </div>
           <div class="recipe-ingredient-summary">
-            <span class="avail-text">✓ ${match.availableCount} Available</span>
+            <span class="avail-text">${ICONS.check} ${match.availableCount} Available</span>
             <span class="missing-text">${match.missingCount === 0 ? "All ingredients ready!" : `${match.missingCount} Missing`}</span>
           </div>
         </div>
@@ -1189,7 +1219,7 @@
         <article class="rotd-card">
           <div class="rotd-image-wrap">
             <img src="${escapeHtml(rotd.image)}" alt="${escapeHtml(rotd.name)}" />
-            <span class="rotd-badge">⭐ Recipe of the Day · ${rotdMatch.matchPercent}% Match</span>
+            <span class="rotd-badge">${ICONS.star} Recipe of the Day · ${rotdMatch.matchPercent}% Match</span>
           </div>
           <div class="rotd-body">
             <div class="recipe-tags-row">
@@ -1198,18 +1228,18 @@
             <h3 class="rotd-title">${escapeHtml(rotd.name)}</h3>
             <p class="rotd-desc">${escapeHtml(rotd.description)}</p>
             <div class="recipe-meta-row">
-              <span>⏱️ Prep ${rotd.prepTime}m · Cook ${rotd.cookTime}m</span>
-              <span>📊 ${escapeHtml(rotd.difficulty)}</span>
-              <span>💰 Est. ₹${rotd.estimatedCost}</span>
+              <span>${ICONS.timer} Prep ${rotd.prepTime}m · Cook ${rotd.cookTime}m</span>
+              <span>${ICONS.gauge} ${escapeHtml(rotd.difficulty)}</span>
+              <span>${ICONS.cost} Est. ₹${rotd.estimatedCost}</span>
             </div>
             <div class="comparison-counts">
-              <span class="count-pill-avail">✓ ${rotdMatch.availableCount} Available in Fridge</span>
+              <span class="count-pill-avail">${ICONS.check} ${rotdMatch.availableCount} Available in Fridge</span>
               <span class="count-pill-miss">${rotdMatch.missingCount} Missing</span>
             </div>
             <div class="hero-cta-group" style="margin-bottom:0; margin-top:0.35rem;">
               <button type="button" class="btn btn-primary" data-recipe-id="${rotd.id}">View Recipe Details</button>
               <button type="button" class="btn btn-outline" data-fav-toggle="${rotd.id}">
-                ${state.favourites.includes(rotd.id) ? "❤️ Saved" : "🤍 Save Recipe"}
+                ${state.favourites.includes(rotd.id) ? `<span>${ICONS.heartOn} Saved</span>` : `<span>${ICONS.heart} Save Recipe</span>`}
               </button>
             </div>
           </div>
@@ -1225,7 +1255,7 @@
         recentContainer.innerHTML = `<p class="muted-text">Your fridge is empty. Add your first ingredient to get started!</p>`;
       } else {
         recentContainer.innerHTML = recent.map((item) => {
-          const emoji = CATEGORY_EMOJIS[item.category] || "🥗";
+          const emoji = CATEGORY_EMOJIS[item.category] || `${ICONS.catDefault}`;
           const exp = getExpiryInfo(item.expiryDate);
           return `
             <div class="mini-row">
@@ -1252,7 +1282,7 @@
       } else {
         expiringContainer.innerHTML = topExpiring.map((item) => {
           const exp = getExpiryInfo(item.expiryDate);
-          const emoji = CATEGORY_EMOJIS[item.category] || "⏰";
+          const emoji = CATEGORY_EMOJIS[item.category] || `${ICONS.expiry}`;
           return `
             <div class="mini-row">
               <div class="mini-row-left">
@@ -1323,7 +1353,7 @@
     empty.hidden = true;
     grid.innerHTML = items.map((item) => {
       const exp = getExpiryInfo(item.expiryDate);
-      const emoji = CATEGORY_EMOJIS[item.category] || "🥗";
+      const emoji = CATEGORY_EMOJIS[item.category] || `${ICONS.catDefault}`;
       return `
         <article class="ingredient-card">
           <div class="ing-card-top">
@@ -1342,8 +1372,8 @@
           <div class="ing-card-footer">
             <span class="status-badge ${exp.badgeClass}">${escapeHtml(exp.label)}</span>
             <div class="card-icon-actions">
-              <button type="button" class="icon-btn" data-edit-ing="${escapeHtml(item.id)}" title="Edit ingredient" aria-label="Edit ${escapeHtml(item.name)}">✏️</button>
-              <button type="button" class="icon-btn danger" data-delete-ing="${escapeHtml(item.id)}" title="Delete ingredient" aria-label="Delete ${escapeHtml(item.name)}">🗑️</button>
+              <button type="button" class="icon-btn" data-edit-ing="${escapeHtml(item.id)}" title="Edit ingredient" aria-label="Edit ${escapeHtml(item.name)}">${ICONS.edit}</button>
+              <button type="button" class="icon-btn danger" data-delete-ing="${escapeHtml(item.id)}" title="Delete ingredient" aria-label="Delete ${escapeHtml(item.name)}">${ICONS.trash}</button>
             </div>
           </div>
         </article>
@@ -1431,14 +1461,14 @@
     if (!filtered.length) {
       grid.innerHTML = `
         <div class="empty-state" style="grid-column: 1 / -1;">
-          <div class="empty-icon">🌿</div>
+          <div class="empty-icon">${ICONS.emptySprout}</div>
           <h3>No ingredients in this expiry category</h3>
           <p>Switch tabs or add more items in My Fridge to monitor their shelf life.</p>
         </div>
       `;
     } else {
       grid.innerHTML = filtered.map(({ item, exp }) => {
-        const emoji = CATEGORY_EMOJIS[item.category] || "🥗";
+        const emoji = CATEGORY_EMOJIS[item.category] || `${ICONS.catDefault}`;
         return `
           <article class="ingredient-card">
             <div class="ing-card-top">
@@ -1481,7 +1511,7 @@
     if (!rescueMatches.length) {
       rescueContainer.innerHTML = `
         <div class="empty-state" style="grid-column: 1 / -1;">
-          <div class="empty-icon">✅</div>
+          <div class="empty-icon">${ICONS.emptyDone}</div>
           <h3>No urgent rescue recipes needed</h3>
           <p>None of your fridge items are expiring today or in the next 3 days.</p>
         </div>
@@ -1713,7 +1743,7 @@
             <p class="muted-text" style="margin:0;">${escapeHtml(recipe.description)}</p>
           </div>
           <button type="button" class="btn ${isFav ? "btn-cream" : "btn-primary"}" data-fav-toggle="${recipe.id}" id="detail-fav-btn">
-            ${isFav ? "❤️ Saved in Favourites" : "🤍 Add to Favourites"}
+            ${isFav ? `<span>${ICONS.heartOn} Saved in Favourites</span>` : `<span>${ICONS.heart} Add to Favourites</span>`}
           </button>
         </div>
 
@@ -1740,8 +1770,8 @@
           <div class="comparison-summary">
             <h3 style="margin:0; font-size:1.15rem;">Ingredients Check (${match.totalCount} Required)</h3>
             <div class="comparison-counts">
-              <span class="count-pill-avail">✓ ${match.availableCount} Available</span>
-              <span class="count-pill-miss">⚠ ${match.missingCount} Missing</span>
+              <span class="count-pill-avail">${ICONS.check} ${match.availableCount} Available</span>
+              <span class="count-pill-miss">${ICONS.warn} ${match.missingCount} Missing</span>
             </div>
           </div>
           <div class="comparison-progress">
@@ -1754,7 +1784,7 @@
               <ul class="ing-check-list">
                 ${
                   match.available.length
-                    ? match.available.map((i) => `<li class="ing-check-item is-avail"><span>✓</span><span>${escapeHtml(i.name)} — ${escapeHtml(i.amount)}</span></li>`).join("")
+                    ? match.available.map((i) => `<li class="ing-check-item is-avail"><span>${ICONS.check}</span><span>${escapeHtml(i.name)} — ${escapeHtml(i.amount)}</span></li>`).join("")
                     : `<li class="muted-text">No matching ingredients found in your fridge yet.</li>`
                 }
               </ul>
@@ -1764,8 +1794,8 @@
               <ul class="ing-check-list">
                 ${
                   match.missing.length
-                    ? match.missing.map((i) => `<li class="ing-check-item is-miss"><span>⚠</span><span>${escapeHtml(i.name)} — ${escapeHtml(i.amount)}</span></li>`).join("")
-                    : `<li class="ing-check-item is-avail"><span>🎉</span><span>You have every single ingredient!</span></li>`
+                    ? match.missing.map((i) => `<li class="ing-check-item is-miss"><span>${ICONS.warn}</span><span>${escapeHtml(i.name)} — ${escapeHtml(i.amount)}</span></li>`).join("")
+                    : `<li class="ing-check-item is-avail"><span>${ICONS.party}</span><span>You have every single ingredient!</span></li>`
                 }
               </ul>
             </div>
@@ -1817,9 +1847,9 @@
           <h3 style="font-size:1.45rem;">${escapeHtml(recipe.name)}</h3>
           <p class="muted-text" style="margin-bottom:0.65rem;">${escapeHtml(recipe.description)}</p>
           <div class="comparison-counts">
-            <span class="count-pill-avail">✓ ${match.availableCount} Available in Fridge</span>
+            <span class="count-pill-avail">${ICONS.check} ${match.availableCount} Available in Fridge</span>
             <span class="count-pill-miss">${match.missingCount} Missing</span>
-            <span class="tag-pill">⏱️ ${recipe.prepTime + recipe.cookTime} min</span>
+            <span class="tag-pill">${ICONS.timer} ${recipe.prepTime + recipe.cookTime} min</span>
           </div>
         </div>
 
@@ -1828,7 +1858,7 @@
           <ul class="ing-check-list">
             ${
               match.available.length
-                ? match.available.map((i) => `<li class="ing-check-item is-avail"><span>✓</span><span>${escapeHtml(i.name)} (${escapeHtml(i.amount)})</span></li>`).join("")
+                ? match.available.map((i) => `<li class="ing-check-item is-avail"><span>${ICONS.check}</span><span>${escapeHtml(i.name)} (${escapeHtml(i.amount)})</span></li>`).join("")
                 : `<li class="muted-text">None matched in your fridge right now — great time to stock up!</li>`
             }
           </ul>
@@ -1847,10 +1877,10 @@
         </div>
 
         <div class="surprise-actions">
-          <button type="button" class="btn btn-primary" id="btn-surprise-again">🎲 Surprise Me Again</button>
+          <button type="button" class="btn btn-primary" id="btn-surprise-again">${ICONS.dices} Surprise Me Again</button>
           <button type="button" class="btn btn-outline" id="btn-surprise-details" data-recipe-id="${recipe.id}">Full Recipe Details</button>
           <button type="button" class="btn btn-cream" data-fav-toggle="${recipe.id}">
-            ${isFav ? "❤️ Saved" : "🤍 Save"}
+            ${isFav ? `<span>${ICONS.heartOn} Saved</span>` : `<span>${ICONS.heart} Save</span>`}
           </button>
         </div>
       </div>
@@ -1881,7 +1911,7 @@
     if (detailBtn && Number(detailBtn.dataset.favToggle) === id) {
       const nowSaved = !exists;
       detailBtn.className = `btn ${nowSaved ? "btn-cream" : "btn-primary"}`;
-      detailBtn.textContent = nowSaved ? "❤️ Saved in Favourites" : "🤍 Add to Favourites";
+      detailBtn.innerHTML = nowSaved ? `<span>${ICONS.heartOn} Saved in Favourites</span>` : `<span>${ICONS.heart} Add to Favourites</span>`;
     }
   }
 
@@ -1904,7 +1934,7 @@
         toggleFavourite(favBtn.dataset.favToggle);
         if (!document.getElementById("surprise-modal").hidden && favBtn.closest("#surprise-modal")) {
           const id = Number(favBtn.dataset.favToggle);
-          favBtn.textContent = state.favourites.includes(id) ? "❤️ Saved" : "🤍 Save";
+          favBtn.innerHTML = state.favourites.includes(id) ? `<span>${ICONS.heartOn} Saved</span>` : `<span>${ICONS.heart} Save</span>`;
         }
         return;
       }
