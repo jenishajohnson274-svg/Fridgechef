@@ -10,75 +10,148 @@
     "Spinach & paneer ideas"
   ];
 
-  const SAMPLE_RESPONSES = [
-    {
-      keywords: ["hi", "hello", "hey", "good morning", "good evening", "namaste"],
-      reply:
-        "Hello! 🍳 I'm your FridgeChef AI Assistant. Tell me what ingredients you have in your fridge, ask for a quick budget meal, or get tips to use up items before they expire!"
-    },
-    {
-      keywords: ["spinach", "paneer", "palak", "cheese", "cottage"],
-      reply:
-        "Spinach and paneer are a classic match! 🥬 You can whip up creamy Palak Paneer in about 25 minutes, or make crispy Spiced Paneer Toast if you're short on time. Want another quick vegetarian idea?"
-    },
-    {
-      keywords: ["egg", "eggs", "omelette", "breakfast", "morning", "oats", "poha"],
-      reply:
-        "For a speedy meal, try a protein-packed Masala Omelette (10 mins), comforting Kanda Poha, or creamy Overnight Oats with fruit! 🥣 Check the Find Recipes tab to match what's already in your fridge."
-    },
-    {
-      keywords: ["expir", "spoil", "waste", "fresh", "rotten", "leftover", "soon"],
-      reply:
-        "Great way to save food! 🌱 Use soft tomatoes for roasted Tomato Soup, toss wilting spinach into an omelette or dal, and visit the Expiry Tracker tab to prioritize items expiring within 2 days."
-    },
-    {
-      keywords: ["budget", "cheap", "affordable", "save", "money", "student", "under"],
-      reply:
-        "Cooking on a budget? 💰 Great low-cost meals include Kanda Poha, Crispy Veg Cutlets, Tomato Soup with toast, and Vegetable Pulao—all delicious and wallet-friendly under ₹100!"
-    },
-    {
-      keywords: ["recipe", "cook", "make", "dinner", "lunch", "meal", "hungry", "idea", "today"],
-      reply:
-        "Here are 3 tasty ideas you can make quickly: 🍲 1) Homestyle Veg Pulao, 2) Spiced Masala Omelette, or 3) Roasted Tomato Soup. You can also hit 'Surprise Me' in the header for a random pick!"
-    },
-    {
-      keywords: ["fridge", "ingredient", "add", "how", "help", "use", "feature"],
-      reply:
-        "I can help you brainstorm recipes, rescue expiring ingredients, and plan budget-friendly meals! 🧊 Try adding your groceries in 'My Fridge' and then open 'Find Recipes' to see your best matches."
-    },
-    {
-      keywords: ["thank", "thanks", "awesome", "great", "cool", "nice"],
-      reply:
-        "You're very welcome! 😊 Happy cooking with FridgeChef—let me know anytime you need another meal idea."
+  /* ==================== RAG BACKEND CONFIG ==================== */
+  // config.js holds the Supabase URL + anon key. Load it if the page didn't include it already.
+  let configPromise = null;
+  function loadConfig() {
+    if (window.FRIDGECHEF_CONFIG && window.FRIDGECHEF_CONFIG.SUPABASE_URL) {
+      return Promise.resolve(window.FRIDGECHEF_CONFIG);
     }
-  ];
+    if (!configPromise) {
+      configPromise = new Promise((resolve) => {
+        const tag = document.createElement("script");
+        tag.src = "config.js";
+        tag.onload = () => resolve(window.FRIDGECHEF_CONFIG || {});
+        tag.onerror = () => resolve(window.FRIDGECHEF_CONFIG || {});
+        document.head.appendChild(tag);
+      });
+    }
+    return configPromise;
+  }
+  loadConfig();
+  const CLIENT_ID_KEY = "fridgechef_client_id_v1";
+  const MAX_HISTORY = 8;
 
-  const FALLBACK_RESPONSES = [
-    "That sounds delicious! 🌿 With everyday staples like onions, tomatoes, spices, and whatever veggies you have on hand, a quick stir-fry, pulao, or comforting soup comes together in under 25 minutes.",
-    "Great question! 🍽️ If you're deciding what to cook, start with ingredients expiring soonest—pair greens with eggs or paneer, or turn leftover veggies into crispy cutlets or a warm rice bowl.",
-    "I'd love to help with that! 🥗 Try asking me about specific ingredients (like eggs, spinach, paneer, or tomatoes), quick budget meals, or ways to reduce food waste."
-  ];
+  function getClientId() {
+    let id = localStorage.getItem(CLIENT_ID_KEY);
+    if (!id) {
+      id = (crypto.randomUUID && crypto.randomUUID()) || `fc-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+      localStorage.setItem(CLIENT_ID_KEY, id);
+    }
+    return id;
+  }
+
+  function daysUntil(ymd) {
+    if (!ymd) return null;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const d = new Date(`${ymd}T00:00:00`);
+    return Math.round((d - today) / 86400000);
+  }
+
+  function expiryText(days) {
+    if (days === null) return "no expiry date";
+    if (days < 0) return `expired ${Math.abs(days)} day(s) ago`;
+    if (days === 0) return "expires today";
+    return `expires in ${days} day(s)`;
+  }
+
+  // Turn the live FridgeChef data into documents for the vector store.
+  function buildKnowledgeDocuments() {
+    const data = window.FridgeChefData;
+    if (!data) return [];
+    const docs = [];
+    const favs = new Set(data.getFavourites());
+
+    data.getRecipes().forEach((r) => {
+      docs.push({
+        key: `recipe-${r.id}`,
+        type: "recipe",
+        metadata: { recipeId: r.id, name: r.name },
+        content: [
+          `Recipe: ${r.name}`,
+          `Categories: ${r.categories.join(", ")}`,
+          `Prep ${r.prepTime} min, cook ${r.cookTime} min, serves ${r.servings}, difficulty ${r.difficulty}, estimated cost ₹${r.estimatedCost}.`,
+          `Description: ${r.description}`,
+          `Ingredients: ${r.ingredients.map((i) => `${i.name} (${i.amount})`).join("; ")}`,
+          `Instructions: ${r.instructions.map((step, n) => `${n + 1}. ${step}`).join(" ")}`
+        ].join("\n")
+      });
+    });
+
+    const ingredients = data.getIngredients();
+    ingredients.forEach((ing) => {
+      const days = daysUntil(ing.expiryDate);
+      docs.push({
+        key: `fridge-${ing.id}`,
+        type: "fridge_item",
+        metadata: { name: ing.name, category: ing.category, expiryDate: ing.expiryDate },
+        content: `My Fridge item: ${ing.name} — ${ing.quantity} ${ing.unit}, category ${ing.category}, expiry date ${ing.expiryDate || "none"} (${expiryText(days)}).`
+      });
+    });
+
+    const sorted = ingredients
+      .map((ing) => ({ ...ing, days: daysUntil(ing.expiryDate) }))
+      .sort((a, b) => (a.days ?? 9999) - (b.days ?? 9999));
+    docs.push({
+      key: "fridge-summary",
+      type: "fridge_summary",
+      metadata: { count: ingredients.length },
+      content: sorted.length
+        ? `Everything currently in My Fridge, soonest expiry first (expiry tracker): ${sorted
+            .map((i) => `${i.name} ${i.quantity} ${i.unit} (${expiryText(i.days)})`)
+            .join("; ")}.`
+        : "My Fridge is currently empty."
+    });
+
+    const p = data.getProfile();
+    const favNames = data.getRecipes().filter((r) => favs.has(r.id)).map((r) => r.name);
+    docs.push({
+      key: "profile",
+      type: "preferences",
+      metadata: {},
+      content: `User preferences: name ${p.name}, diet ${p.diet}, usually cooks for ${p.servings} people, budget per meal ₹${p.budget}. Favourite recipes: ${favNames.length ? favNames.join(", ") : "none saved yet"}.`
+    });
+
+    return docs;
+  }
+
+  async function askAssistant(question, history) {
+    const CONFIG = await loadConfig();
+    const RAG_ENDPOINT = CONFIG.SUPABASE_URL
+      ? `${CONFIG.SUPABASE_URL.replace(/\/$/, "")}/functions/v1/rag-chat`
+      : "";
+    if (!RAG_ENDPOINT || !CONFIG.SUPABASE_ANON_KEY || CONFIG.SUPABASE_ANON_KEY.startsWith("YOUR-")) {
+      throw new Error("The AI Assistant backend isn't configured yet (SUPABASE_URL / SUPABASE_ANON_KEY in config.js).");
+    }
+    const res = await fetch(RAG_ENDPOINT, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        apikey: CONFIG.SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${CONFIG.SUPABASE_ANON_KEY}`
+      },
+      body: JSON.stringify({
+        clientId: getClientId(),
+        question,
+        history: history.slice(-MAX_HISTORY),
+        documents: buildKnowledgeDocuments(),
+        today: new Date().toISOString().slice(0, 10)
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.reply) {
+      throw new Error(data.error || `Request failed (${res.status})`);
+    }
+    return data.reply;
+  }
 
   const BOT_AVATAR_SVG = `
-    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path d="M6 13.5V16a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-2.5" />
-      <path d="M6 13.5a3.5 3.5 0 0 1-.4-6.97A4.5 4.5 0 0 1 14.3 5a3.8 3.8 0 0 1 4.1 1.75A3.5 3.5 0 0 1 18 13.5Z" />
-    </svg>
+    <svg viewBox="0 0 64 64" width="18" height="18" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M18 22a8 8 0 0 1 6-12 9 9 0 0 1 16 0 8 8 0 0 1 6 12z" fill="#fff" stroke="#3d2b1f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><rect x="16" y="22" width="32" height="8" rx="2" fill="#f1f5f9" stroke="#3d2b1f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><rect x="14" y="30" width="36" height="26" rx="10" fill="#4ade80" stroke="#3d2b1f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="25" cy="42" r="3.5" fill="#3d2b1f"/><circle cx="39" cy="42" r="3.5" fill="#3d2b1f"/><circle cx="26" cy="41" r="1.2" fill="#fff"/><circle cx="40" cy="41" r="1.2" fill="#fff"/><path d="M27 49c3 3 7 3 10 0" fill="none" stroke="#3d2b1f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="19" cy="47" r="2.4" fill="#fca5a5"/><circle cx="45" cy="47" r="2.4" fill="#fca5a5"/></svg>
   `;
 
   function getFormattedTime() {
     return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  }
-
-  function pickSampleResponse(userText, fallbackCounter) {
-    const normalized = userText.toLowerCase().trim();
-    for (const entry of SAMPLE_RESPONSES) {
-      if (entry.keywords.some((kw) => normalized.includes(kw))) {
-        return { reply: entry.reply, usedFallback: false };
-      }
-    }
-    const reply = FALLBACK_RESPONSES[fallbackCounter % FALLBACK_RESPONSES.length];
-    return { reply, usedFallback: true };
   }
 
   function initChatbot() {
@@ -99,9 +172,9 @@
     let isOpen = false;
     let isTyping = false;
     let typingTimer = null;
-    let replyTimer = null;
-    let fallbackIndex = 0;
     let quickChipsEl = null;
+    let history = [];
+    let conversationId = 0;
 
     function scrollToBottom() {
       messagesEl.scrollTop = messagesEl.scrollHeight;
@@ -181,7 +254,8 @@
 
     function renderInitialConversation() {
       clearTimeout(typingTimer);
-      clearTimeout(replyTimer);
+      conversationId += 1;
+      history = [];
       isTyping = false;
       messagesEl.innerHTML = "";
 
@@ -253,17 +327,30 @@
         scrollToBottom();
       }, 160);
 
-      replyTimer = setTimeout(() => {
-        removeTypingIndicator();
-        const { reply, usedFallback } = pickSampleResponse(text, fallbackIndex);
-        if (usedFallback) {
-          fallbackIndex += 1;
-        }
-        messagesEl.appendChild(createMessageRow("bot", reply));
-        isTyping = false;
-        updateSendButtonState();
-        scrollToBottom();
-      }, 950);
+      const thisConversation = conversationId;
+      askAssistant(text, history)
+        .then((reply) => {
+          if (thisConversation !== conversationId) return;
+          history.push({ role: "user", text }, { role: "assistant", text: reply });
+          removeTypingIndicator();
+          messagesEl.appendChild(createMessageRow("bot", reply));
+        })
+        .catch((err) => {
+          if (thisConversation !== conversationId) return;
+          console.error("FridgeChef AI Assistant error:", err);
+          removeTypingIndicator();
+          messagesEl.appendChild(
+            createMessageRow("bot", "Sorry, I couldn't reach the FridgeChef AI right now. Please try again in a moment.")
+          );
+        })
+        .finally(() => {
+          if (thisConversation !== conversationId) return;
+          clearTimeout(typingTimer);
+          removeTypingIndicator();
+          isTyping = false;
+          updateSendButtonState();
+          scrollToBottom();
+        });
     }
 
     launcher.addEventListener("click", () => {
