@@ -17,7 +17,7 @@ from schemas import (
     UnsplashImageResponse,
 )
 
-REQUEST_TIMEOUT = 12.0
+REQUEST_TIMEOUT = 20.0
 OFF_USER_AGENT = "FridgeChef/1.0 (https://github.com/fridgechef; college-project)"
 
 
@@ -568,10 +568,29 @@ def _format_nutriments(nutriments: dict[str, Any]) -> NutritionInfo:
     )
 
 
+def _to_clean_str(val: Any, strip_lang_prefix: bool = False) -> str:
+    """Convert Open Food Facts string or tag list into a clean comma-separated string."""
+    if not val:
+        return ""
+    if isinstance(val, list):
+        parts = []
+        for item in val:
+            s = str(item).strip()
+            if strip_lang_prefix:
+                s = re.sub(r"^[a-z]{2}:", "", s)
+            if s:
+                parts.append(s)
+        return ", ".join(parts)
+    text = str(val).strip()
+    if strip_lang_prefix:
+        text = re.sub(r"\b[a-z]{2}:", "", text)
+    return text
+
+
 def _normalize_off_product(raw: dict[str, Any], fallback_code: str = "") -> FoodProduct:
     name = (raw.get("product_name") or raw.get("product_name_en") or raw.get("generic_name") or "Packaged Food Product").strip()
-    brands = (raw.get("brands") or "").strip()
-    categories = (raw.get("categories") or "").strip()
+    brands = _to_clean_str(raw.get("brands"), strip_lang_prefix=True)
+    categories = _to_clean_str(raw.get("categories"), strip_lang_prefix=True)
     barcode = str(raw.get("code") or fallback_code or "").strip()
 
     nova_raw = raw.get("nova_group")
@@ -593,7 +612,7 @@ def _normalize_off_product(raw: dict[str, Any], fallback_code: str = "") -> Food
         quantity_text=(raw.get("quantity") or "").strip(),
         image=raw.get("image_front_url") or raw.get("image_url") or None,
         ingredients_text=(raw.get("ingredients_text_en") or raw.get("ingredients_text") or "").strip(),
-        allergens=(raw.get("allergens") or "").replace("en:", "").strip(),
+        allergens=_to_clean_str(raw.get("allergens"), strip_lang_prefix=True),
         nutriscore_grade=nutriscore,
         nova_group=nova_group,
         nutrition_per_100g=_format_nutriments(raw.get("nutriments") or {}),
@@ -601,27 +620,50 @@ def _normalize_off_product(raw: dict[str, Any], fallback_code: str = "") -> Food
 
 
 async def search_open_food_facts(query: str, page_size: int = 8) -> FoodSearchResponse:
-    url = "https://world.openfoodfacts.org/cgi/search.pl"
-    params = {
-        "search_terms": query.strip(),
-        "search_simple": 1,
-        "action": "process",
-        "json": 1,
-        "page_size": max(1, min(page_size, 20)),
-        "fields": "code,product_name,product_name_en,generic_name,brands,categories,quantity,image_front_url,image_url,ingredients_text,ingredients_text_en,allergens,nutriscore_grade,nutrition_grades,nova_group,nutriments",
-    }
-    try:
-        async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT) as client:
-            resp = await client.get(url, params=params, headers={"User-Agent": OFF_USER_AGENT})
-            resp.raise_for_status()
-            data = resp.json()
-    except httpx.HTTPError as exc:
+    fields = "code,product_name,product_name_en,generic_name,brands,categories,quantity,image_front_url,image_url,ingredients_text,ingredients_text_en,allergens,nutriscore_grade,nutrition_grades,nova_group,nutriments"
+    clamped_size = max(1, min(page_size, 20))
+    raw_products: list[dict[str, Any]] = []
+    last_exc: Optional[Exception] = None
+
+    # Prefer the fast Search-a-licious API; fall back to legacy cgi/search.pl if needed.
+    search_endpoints = [
+        (
+            "https://search.openfoodfacts.org/search",
+            {"q": query.strip(), "page_size": clamped_size, "fields": fields},
+            "hits",
+        ),
+        (
+            "https://world.openfoodfacts.org/cgi/search.pl",
+            {
+                "search_terms": query.strip(),
+                "search_simple": 1,
+                "action": "process",
+                "json": 1,
+                "page_size": clamped_size,
+                "fields": fields,
+            },
+            "products",
+        ),
+    ]
+
+    async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT) as client:
+        for url, params, list_key in search_endpoints:
+            try:
+                resp = await client.get(url, params=params, headers={"User-Agent": OFF_USER_AGENT})
+                resp.raise_for_status()
+                data = resp.json()
+                raw_products = data.get(list_key) or []
+                last_exc = None
+                break
+            except httpx.HTTPError as exc:
+                last_exc = exc
+
+    if last_exc is not None:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Failed to search Open Food Facts: {exc}",
-        ) from exc
+            detail=f"Failed to search Open Food Facts ({type(last_exc).__name__}): {last_exc}",
+        ) from last_exc
 
-    raw_products = data.get("products") or []
     products = [_normalize_off_product(p) for p in raw_products if (p.get("product_name") or p.get("product_name_en"))]
     return FoodSearchResponse(query=query.strip(), count=len(products), products=products)
 

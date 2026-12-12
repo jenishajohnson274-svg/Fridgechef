@@ -4,14 +4,18 @@ from contextlib import asynccontextmanager
 import json
 import os
 from typing import Optional
-from fastapi import Depends, FastAPI, HTTPException, Query, status
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
+import uvicorn
 
 from database import Base, engine, get_db
 from models import Favourite, Ingredient, Profile
+from rag.router import get_rag_container, router as rag_router
 from schemas import (
     FavouriteCreate,
     FavouriteResponse,
@@ -60,12 +64,19 @@ app = FastAPI(
 )
 
 # ==================== CORS CONFIGURATION ====================
-raw_origins = os.getenv("ALLOWED_ORIGINS", "*").strip()
-if raw_origins == "*" or not raw_origins:
+GITHUB_PAGES_ORIGIN = "https://jenishajohnson274-svg.github.io"
+raw_origins = os.getenv(
+    "ALLOWED_ORIGINS",
+    f"{GITHUB_PAGES_ORIGIN},http://127.0.0.1:5500,http://localhost:5500",
+).strip()
+
+if raw_origins == "*":
     allowed_origins = ["*"]
     allow_credentials = False
 else:
     allowed_origins = [origin.strip() for origin in raw_origins.split(",") if origin.strip()]
+    if GITHUB_PAGES_ORIGIN not in allowed_origins:
+        allowed_origins.append(GITHUB_PAGES_ORIGIN)
     allow_credentials = True
 
 app.add_middleware(
@@ -78,10 +89,29 @@ app.add_middleware(
 
 
 @app.exception_handler(SQLAlchemyError)
-async def sqlalchemy_exception_handler(_request, exc: SQLAlchemyError):
+async def sqlalchemy_exception_handler(_request: Request, exc: SQLAlchemyError):
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         content={"detail": f"Database error occurred: {str(exc)}"},
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(_request: Request, exc: RequestValidationError):
+    return JSONResponse(
+        status_code=422,
+        content={
+            "detail": "Request validation failed.",
+            "errors": jsonable_encoder(exc.errors()),
+        },
+    )
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(_request: Request, _exc: Exception):
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content={"detail": "An unexpected internal server error occurred."},
     )
 
 
@@ -89,8 +119,10 @@ async def sqlalchemy_exception_handler(_request, exc: SQLAlchemyError):
 
 @app.get("/", tags=["System"])
 def read_root():
-    """Welcome endpoint with quick navigation to Swagger docs."""
+    """Welcome endpoint confirming the backend is running."""
     return {
+        "status": "running",
+        "message": "FridgeChef FastAPI backend is running.",
         "app": "FridgeChef API",
         "version": "1.0.0",
         "docs_url": "/docs",
@@ -110,6 +142,8 @@ def health_check():
             "open_food_facts": True,
             "spoonacular_configured": bool(get_spoonacular_key()),
             "unsplash_configured": bool(get_unsplash_key()),
+            "rag_gemini_configured": get_rag_container().llm.is_configured(),
+            "rag_document_loaded": get_rag_container().vector_store.get_status().document_loaded,
         },
     }
 
@@ -402,3 +436,13 @@ async def openfoodfacts_barcode(barcode: str):
 )
 async def unsplash_food_image(q: str = Query(..., min_length=2, max_length=100, description="Food or recipe name")):
     return await fetch_unsplash_food_image(q)
+
+
+# ==================== PART 7: INTERNSHIP RAG CHATBOT ROUTES ====================
+
+app.include_router(rag_router)
+
+
+if __name__ == "__main__":
+    port = int(os.getenv("PORT", "8000"))
+    uvicorn.run("main:app", host="0.0.0.0", port=port)
