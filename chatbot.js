@@ -11,10 +11,13 @@
   ];
 
   /* ==================== RAG BACKEND CONFIG ==================== */
-  // config.js holds the Supabase URL + anon key. Load it if the page didn't include it already.
+  const DEFAULT_LOCAL_API_URL = "http://127.0.0.1:8000";
+  const API_URL_STORAGE_KEY = "fridgechef_api_base_url";
+  const MAX_HISTORY = 8;
+
   let configPromise = null;
   function loadConfig() {
-    if (window.FRIDGECHEF_CONFIG && window.FRIDGECHEF_CONFIG.SUPABASE_URL) {
+    if (window.FRIDGECHEF_CONFIG) {
       return Promise.resolve(window.FRIDGECHEF_CONFIG);
     }
     if (!configPromise) {
@@ -29,119 +32,38 @@
     return configPromise;
   }
   loadConfig();
-  const CLIENT_ID_KEY = "fridgechef_client_id_v1";
-  const MAX_HISTORY = 8;
 
-  function getClientId() {
-    let id = localStorage.getItem(CLIENT_ID_KEY);
-    if (!id) {
-      id = (crypto.randomUUID && crypto.randomUUID()) || `fc-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-      localStorage.setItem(CLIENT_ID_KEY, id);
-    }
-    return id;
-  }
-
-  function daysUntil(ymd) {
-    if (!ymd) return null;
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const d = new Date(`${ymd}T00:00:00`);
-    return Math.round((d - today) / 86400000);
-  }
-
-  function expiryText(days) {
-    if (days === null) return "no expiry date";
-    if (days < 0) return `expired ${Math.abs(days)} day(s) ago`;
-    if (days === 0) return "expires today";
-    return `expires in ${days} day(s)`;
-  }
-
-  // Turn the live FridgeChef data into documents for the vector store.
-  function buildKnowledgeDocuments() {
-    const data = window.FridgeChefData;
-    if (!data) return [];
-    const docs = [];
-    const favs = new Set(data.getFavourites());
-
-    data.getRecipes().forEach((r) => {
-      docs.push({
-        key: `recipe-${r.id}`,
-        type: "recipe",
-        metadata: { recipeId: r.id, name: r.name },
-        content: [
-          `Recipe: ${r.name}`,
-          `Categories: ${r.categories.join(", ")}`,
-          `Prep ${r.prepTime} min, cook ${r.cookTime} min, serves ${r.servings}, difficulty ${r.difficulty}, estimated cost ₹${r.estimatedCost}.`,
-          `Description: ${r.description}`,
-          `Ingredients: ${r.ingredients.map((i) => `${i.name} (${i.amount})`).join("; ")}`,
-          `Instructions: ${r.instructions.map((step, n) => `${n + 1}. ${step}`).join(" ")}`
-        ].join("\n")
-      });
-    });
-
-    const ingredients = data.getIngredients();
-    ingredients.forEach((ing) => {
-      const days = daysUntil(ing.expiryDate);
-      docs.push({
-        key: `fridge-${ing.id}`,
-        type: "fridge_item",
-        metadata: { name: ing.name, category: ing.category, expiryDate: ing.expiryDate },
-        content: `My Fridge item: ${ing.name} — ${ing.quantity} ${ing.unit}, category ${ing.category}, expiry date ${ing.expiryDate || "none"} (${expiryText(days)}).`
-      });
-    });
-
-    const sorted = ingredients
-      .map((ing) => ({ ...ing, days: daysUntil(ing.expiryDate) }))
-      .sort((a, b) => (a.days ?? 9999) - (b.days ?? 9999));
-    docs.push({
-      key: "fridge-summary",
-      type: "fridge_summary",
-      metadata: { count: ingredients.length },
-      content: sorted.length
-        ? `Everything currently in My Fridge, soonest expiry first (expiry tracker): ${sorted
-            .map((i) => `${i.name} ${i.quantity} ${i.unit} (${expiryText(i.days)})`)
-            .join("; ")}.`
-        : "My Fridge is currently empty."
-    });
-
-    const p = data.getProfile();
-    const favNames = data.getRecipes().filter((r) => favs.has(r.id)).map((r) => r.name);
-    docs.push({
-      key: "profile",
-      type: "preferences",
-      metadata: {},
-      content: `User preferences: name ${p.name}, diet ${p.diet}, usually cooks for ${p.servings} people, budget per meal ₹${p.budget}. Favourite recipes: ${favNames.length ? favNames.join(", ") : "none saved yet"}.`
-    });
-
-    return docs;
+  function getApiBaseUrl() {
+    const saved = (localStorage.getItem(API_URL_STORAGE_KEY) || "").trim().replace(/\/+$/, "");
+    if (saved) return saved;
+    const configured = (window.FRIDGECHEF_CONFIG?.PRODUCTION_API_URL || "").trim().replace(/\/+$/, "");
+    if (configured) return configured;
+    return DEFAULT_LOCAL_API_URL;
   }
 
   async function askAssistant(question, history) {
-    const CONFIG = await loadConfig();
-    const RAG_ENDPOINT = CONFIG.SUPABASE_URL
-      ? `${CONFIG.SUPABASE_URL.replace(/\/$/, "")}/functions/v1/rag-chat`
-      : "";
-    if (!RAG_ENDPOINT || !CONFIG.SUPABASE_ANON_KEY || CONFIG.SUPABASE_ANON_KEY.startsWith("YOUR-")) {
-      throw new Error("The AI Assistant backend isn't configured yet (SUPABASE_URL / SUPABASE_ANON_KEY in config.js).");
-    }
-    const res = await fetch(RAG_ENDPOINT, {
+    await loadConfig();
+    const baseUrl = getApiBaseUrl();
+    const endpoint = `${baseUrl}/rag/chat`;
+
+    const res = await fetch(endpoint, {
       method: "POST",
       headers: {
-        "Content-Type": "application/json",
-        apikey: CONFIG.SUPABASE_ANON_KEY,
-        Authorization: `Bearer ${CONFIG.SUPABASE_ANON_KEY}`
+        "Content-Type": "application/json"
       },
       body: JSON.stringify({
-        clientId: getClientId(),
         question,
-        history: history.slice(-MAX_HISTORY),
-        documents: buildKnowledgeDocuments(),
-        today: new Date().toISOString().slice(0, 10)
+        history: history.slice(-MAX_HISTORY)
       })
     });
+
     const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.reply) {
-      throw new Error(data.error || `Request failed (${res.status})`);
+    if (!res.ok) {
+      const errMsg = data.detail || data.error || `Request failed (${res.status})`;
+      throw new Error(errMsg);
+    }
+    if (!data.reply) {
+      throw new Error("Received an empty response from the RAG backend.");
     }
     return data.reply;
   }
@@ -171,7 +93,6 @@
 
     let isOpen = false;
     let isTyping = false;
-    let typingTimer = null;
     let quickChipsEl = null;
     let history = [];
     let conversationId = 0;
@@ -201,9 +122,18 @@
       const bubble = document.createElement("div");
       bubble.className = "fc-msg-bubble";
 
-      const paragraph = document.createElement("p");
-      paragraph.textContent = text;
-      bubble.appendChild(paragraph);
+      const paragraphs = String(text || "").split(/\n{2,}/).filter((p) => p.trim());
+      if (paragraphs.length <= 1) {
+        const paragraph = document.createElement("p");
+        paragraph.textContent = text;
+        bubble.appendChild(paragraph);
+      } else {
+        paragraphs.forEach((pText) => {
+          const paragraph = document.createElement("p");
+          paragraph.textContent = pText.trim();
+          bubble.appendChild(paragraph);
+        });
+      }
 
       const time = document.createElement("span");
       time.className = "fc-msg-time";
@@ -230,7 +160,7 @@
 
       const bubble = document.createElement("div");
       bubble.className = "fc-typing-bubble";
-      bubble.setAttribute("aria-label", "FridgeChef AI Assistant is typing");
+      bubble.setAttribute("aria-label", "Retrieving document information");
 
       for (let i = 0; i < 3; i += 1) {
         const dot = document.createElement("span");
@@ -253,7 +183,6 @@
     }
 
     function renderInitialConversation() {
-      clearTimeout(typingTimer);
       conversationId += 1;
       history = [];
       isTyping = false;
@@ -319,13 +248,10 @@
       input.value = "";
       isTyping = true;
       updateSendButtonState();
-      scrollToBottom();
 
-      typingTimer = setTimeout(() => {
-        removeTypingIndicator();
-        messagesEl.appendChild(createTypingRow());
-        scrollToBottom();
-      }, 160);
+      removeTypingIndicator();
+      messagesEl.appendChild(createTypingRow());
+      scrollToBottom();
 
       const thisConversation = conversationId;
       askAssistant(text, history)
@@ -337,15 +263,16 @@
         })
         .catch((err) => {
           if (thisConversation !== conversationId) return;
-          console.error("FridgeChef AI Assistant error:", err);
+          console.error("FridgeChef RAG Assistant error:", err);
           removeTypingIndicator();
-          messagesEl.appendChild(
-            createMessageRow("bot", "Sorry, I couldn't reach the FridgeChef AI right now. Please try again in a moment.")
-          );
+          const friendlyError =
+            err && err.message && !/failed to fetch|networkerror/i.test(err.message)
+              ? err.message
+              : "Sorry, I couldn't reach the FridgeChef RAG backend right now. Please make sure the backend server is running and try again.";
+          messagesEl.appendChild(createMessageRow("bot", friendlyError));
         })
         .finally(() => {
           if (thisConversation !== conversationId) return;
-          clearTimeout(typingTimer);
           removeTypingIndicator();
           isTyping = false;
           updateSendButtonState();
