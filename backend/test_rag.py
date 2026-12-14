@@ -466,4 +466,34 @@ def test_gemini_model_fallback_on_503_unavailable():
     assert "Hello!" in reply
     assert mock_client.models.generate_content.call_count == 2
     assert mock_client.models.generate_content.call_args_list[0].kwargs["model"] == "gemini-3.5-flash-lite"
-    assert mock_client.models.generate_content.call_args_list[1].kwargs["model"] == "gemini-2.5-flash-lite"
+    assert mock_client.models.generate_content.call_args_list[1].kwargs["model"] == "gemini-3.6-flash"
+
+
+def test_cooking_query_falls_back_to_kb_when_llm_unavailable(tmp_path: Path):
+    store_dir = tmp_path / "fallback_rag_store"
+    container, _llm = _build_test_container(store_dir)
+
+    class UnavailableLLM(GroundedFridgeChefTestLLM):
+        def verify_scope_and_sufficiency(self, question, chunks, history=None):
+            from rag.answer_generator import LLMGenerationError
+
+            raise LLMGenerationError("The AI model is temporarily experiencing high demand.")
+
+    container.llm = UnavailableLLM()  # type: ignore[assignment]
+    container.controller.llm = container.llm
+
+    orig_router_getter = rag_router_mod.get_rag_container
+    orig_main_getter = main_mod.get_rag_container
+    rag_router_mod.get_rag_container = lambda: container  # type: ignore[assignment]
+    main_mod.get_rag_container = lambda: container  # type: ignore[assignment]
+
+    try:
+        client = TestClient(app)
+        assert client.post("/ingest").status_code == 200
+        res = client.post("/chat", json={"question": "suggest me one receipe"})
+        assert res.status_code == 200
+        assert res.json()["status"] == "answered"
+        assert "FridgeChef" in res.json()["reply"]
+    finally:
+        rag_router_mod.get_rag_container = orig_router_getter
+        main_mod.get_rag_container = orig_main_getter
