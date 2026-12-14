@@ -36,6 +36,10 @@
   function getApiBaseUrl() {
     const saved = (localStorage.getItem(API_URL_STORAGE_KEY) || "").trim().replace(/\/+$/, "");
     if (saved) return saved;
+    const host = (window.location && window.location.hostname) || "";
+    if (host === "127.0.0.1" || host === "localhost" || window.location.protocol === "file:") {
+      return DEFAULT_LOCAL_API_URL;
+    }
     const configured = (window.FRIDGECHEF_CONFIG?.PRODUCTION_API_URL || "").trim().replace(/\/+$/, "");
     if (configured) return configured;
     return DEFAULT_LOCAL_API_URL;
@@ -44,7 +48,7 @@
   async function askAssistant(question, history) {
     await loadConfig();
     const baseUrl = getApiBaseUrl();
-    const endpoint = `${baseUrl}/rag/chat`;
+    const endpoint = `${baseUrl}/chat`;
 
     const res = await fetch(endpoint, {
       method: "POST",

@@ -1,4 +1,4 @@
-"""Configuration and constants for the FridgeChef Internship RAG system."""
+"""Configuration and constants for the FridgeChef Kitchen & Recipe RAG system."""
 
 from dataclasses import dataclass
 import os
@@ -8,14 +8,21 @@ from dotenv import load_dotenv
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BACKEND_DIR / ".env")
 
-UNAVAILABLE_RESPONSE = (
-    "Sorry, this information is not available in my internship knowledge base. "
-    "Please ask a question related to the available internship topics."
+DEFAULT_KB_PATH = BACKEND_DIR / "knowledge_base" / "FridgeChef_RAG_Knowledge_Base.docx"
+
+OUT_OF_SCOPE_RESPONSE = (
+    "I'm your FridgeChef AI Assistant. I can help you with recipes, ingredients, "
+    "food storage and kitchen tips. Please ask me something related to cooking!"
 )
 
-NO_DOCUMENT_RESPONSE = (
-    "No internship document has been uploaded yet. "
-    "Please upload your internship PDF or DOCX document first before asking questions."
+NOT_FOUND_IN_KB_RESPONSE = (
+    "I can help with FridgeChef recipes, ingredients, pantry tips and food storage. "
+    "I couldn't find that information in my FridgeChef knowledge base."
+)
+
+KB_NOT_READY_RESPONSE = (
+    "The FridgeChef knowledge base has not been ingested yet. "
+    "Please run POST /ingest on the backend to index the FridgeChef knowledge document."
 )
 
 
@@ -29,6 +36,7 @@ class RagConfig:
     embedding_provider: str
     storage_dir: Path
     upload_dir: Path
+    default_kb_path: Path
     top_k: int
     similarity_threshold: float
 
@@ -45,6 +53,7 @@ class RagConfig:
             embedding_provider=os.getenv("RAG_EMBEDDING_PROVIDER", "local").strip().lower() or "local",
             storage_dir=Path(os.getenv("RAG_STORAGE_DIR", str(BACKEND_DIR / "rag_store"))),
             upload_dir=Path(os.getenv("RAG_UPLOAD_DIR", str(BACKEND_DIR / "rag_uploads"))),
-            top_k=max(1, int(os.getenv("RAG_TOP_K", "5"))),
-            similarity_threshold=float(os.getenv("RAG_SIMILARITY_THRESHOLD", "0.30")),
+            default_kb_path=Path(os.getenv("RAG_DEFAULT_KB_PATH", str(DEFAULT_KB_PATH))),
+            top_k=max(1, int(os.getenv("RAG_TOP_K", "6"))),
+            similarity_threshold=float(os.getenv("RAG_SIMILARITY_THRESHOLD", "0.20")),
         )

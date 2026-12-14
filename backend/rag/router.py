@@ -1,6 +1,7 @@
-"""FastAPI Chatbot & Knowledge Base API Integration Router."""
+"""FastAPI RAG Endpoints — POST /chat, POST /ingest, and knowledge base ingestion helper."""
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Any, Optional
 from fastapi import APIRouter, File, HTTPException, UploadFile, status
 from pydantic import BaseModel, Field
@@ -13,17 +14,17 @@ from rag.embeddings import EmbeddingError, EmbeddingGenerator
 from rag.extractor import DocumentExtractionError, extract_document
 from rag.retriever import Retriever
 from rag.upload import DocumentUploadError, save_uploaded_document
-from rag.vector_store import VectorStore
+from rag.vector_store import VectorStore, VectorStoreStatus
 
-router = APIRouter(prefix="/rag", tags=["Internship RAG Chatbot"])
+router = APIRouter(tags=["FridgeChef RAG Chatbot"])
 
 
-class RagChatRequest(BaseModel):
+class ChatRequest(BaseModel):
     question: str = Field(..., min_length=1, max_length=1000)
     history: list[dict[str, Any]] = Field(default_factory=list)
 
 
-class RagChatResponse(BaseModel):
+class ChatResponse(BaseModel):
     reply: str
     status: str
     document_loaded: bool
@@ -32,7 +33,7 @@ class RagChatResponse(BaseModel):
     sources: list[dict[str, Any]] = Field(default_factory=list)
 
 
-class RagUploadResponse(BaseModel):
+class IngestResponse(BaseModel):
     message: str
     filename: str
     page_count: Optional[int] = None
@@ -51,7 +52,7 @@ class RagStatusResponse(BaseModel):
 
 
 class RagServiceContainer:
-    """Holds initialized RAG modules and supports clean dependency injection for tests."""
+    """Holds initialized FridgeChef RAG modules and supports dependency injection for tests."""
 
     def __init__(
         self,
@@ -78,13 +79,42 @@ class RagServiceContainer:
             config=self.config,
         )
 
+    def ingest_file(self, doc_path: Path) -> VectorStoreStatus:
+        """Extract, chunk, embed, and store a DOCX or PDF document into ChromaDB."""
+        if not doc_path.exists():
+            raise DocumentExtractionError(f"Knowledge document not found: {doc_path.name}")
+        segments = extract_document(doc_path)
+        chunks = chunk_segments(segments)
+        if not chunks:
+            raise DocumentExtractionError(
+                "No meaningful text chunks could be created from the FridgeChef knowledge document."
+            )
+        embeddings = self.embedder.embed_texts([c.text for c in chunks])
+        pages = [s.page for s in segments if s.page is not None]
+        page_count = max(pages) if pages else None
+        return self.vector_store.replace_document(
+            chunks=chunks,
+            embeddings=embeddings,
+            filename=doc_path.name,
+            page_count=page_count,
+        )
+
+    def ensure_default_kb_ingested(self) -> Optional[VectorStoreStatus]:
+        """Auto-ingest FridgeChef_RAG_Knowledge_Base.docx on startup if the vector store is empty."""
+        current = self.vector_store.get_status()
+        if current.document_loaded:
+            return current
+        if self.config.default_kb_path.exists():
+            return self.ingest_file(self.config.default_kb_path)
+        return None
+
 
 @lru_cache(maxsize=1)
 def get_rag_container() -> RagServiceContainer:
     return RagServiceContainer()
 
 
-@router.get("/status", response_model=RagStatusResponse, summary="Get RAG knowledge base status")
+@router.get("/rag/status", response_model=RagStatusResponse, summary="Get FridgeChef RAG knowledge base status")
 def rag_status():
     container = get_rag_container()
     vs_status = container.vector_store.get_status()
@@ -95,67 +125,54 @@ def rag_status():
 
 
 @router.post(
-    "/upload",
-    response_model=RagUploadResponse,
-    status_code=status.HTTP_201_CREATED,
-    summary="Upload internship PDF or DOCX document for the RAG knowledge base",
+    "/ingest",
+    response_model=IngestResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Ingest the FridgeChef knowledge base DOCX (or uploaded DOCX/PDF) into ChromaDB",
 )
-async def upload_internship_document(file: UploadFile = File(...)):
+async def ingest_knowledge_base(file: Optional[UploadFile] = File(default=None)):
     container = get_rag_container()
-    content = await file.read()
     try:
-        saved_path = save_uploaded_document(
-            filename=file.filename or "",
-            content=content,
-            upload_dir=container.config.upload_dir,
-        )
-        segments = extract_document(saved_path)
-        chunks = chunk_segments(segments)
-        if not chunks:
-            raise DocumentExtractionError(
-                "No meaningful text chunks could be created from the uploaded document."
+        if file is not None and file.filename:
+            content = await file.read()
+            target_path = save_uploaded_document(
+                filename=file.filename,
+                content=content,
+                upload_dir=container.config.upload_dir,
             )
-        embeddings = container.embedder.embed_texts([c.text for c in chunks])
-        pages = [s.page for s in segments if s.page is not None]
-        page_count = max(pages) if pages else None
-        vs_status = container.vector_store.replace_document(
-            chunks=chunks,
-            embeddings=embeddings,
-            filename=saved_path.name,
-            page_count=page_count,
-        )
+        else:
+            target_path = container.config.default_kb_path
+            if not target_path.exists():
+                raise DocumentExtractionError(
+                    f"Default FridgeChef knowledge document missing at {target_path}."
+                )
+
+        vs_status = container.ingest_file(target_path)
     except (DocumentUploadError, DocumentExtractionError) as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     except EmbeddingError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
 
-    return RagUploadResponse(
-        message=f"Successfully indexed '{vs_status.filename}' ({vs_status.chunk_count} chunks).",
-        filename=vs_status.filename or saved_path.name,
+    return IngestResponse(
+        message=f"Successfully ingested '{vs_status.filename}' ({vs_status.chunk_count} chunks).",
+        filename=vs_status.filename or target_path.name,
         page_count=vs_status.page_count,
         chunk_count=vs_status.chunk_count,
         sections=list(vs_status.sections),
     )
 
 
-@router.delete("/document", summary="Clear the currently uploaded internship document")
-def clear_internship_document():
-    container = get_rag_container()
-    container.vector_store.clear()
-    return {"message": "Internship knowledge base cleared.", "document_loaded": False}
-
-
-@router.post("/chat", response_model=RagChatResponse, summary="Ask the RAG Agent Controller a question")
-def rag_chat(payload: RagChatRequest):
+@router.post("/chat", response_model=ChatResponse, summary="Ask the FridgeChef RAG AI Assistant")
+def chat(payload: ChatRequest):
     container = get_rag_container()
     try:
-        result = container.controller.handle_question(payload.question)
+        result = container.controller.handle_question(payload.question, history=payload.history)
     except LLMConfigurationError as exc:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
     except (EmbeddingError, LLMGenerationError) as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
 
-    return RagChatResponse(
+    return ChatResponse(
         reply=result.reply,
         status=result.status,
         document_loaded=result.document_loaded,

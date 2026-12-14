@@ -47,8 +47,13 @@ from services import (
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Ensure SQLite tables exist on startup."""
+    """Ensure SQLite tables exist and FridgeChef RAG knowledge base is indexed on startup."""
     Base.metadata.create_all(bind=engine)
+    try:
+        get_rag_container().ensure_default_kb_ingested()
+    except Exception:
+        # Startup continues cleanly even if ingestion is triggered later via POST /ingest
+        pass
     yield
 
 
@@ -438,7 +443,7 @@ async def unsplash_food_image(q: str = Query(..., min_length=2, max_length=100, 
     return await fetch_unsplash_food_image(q)
 
 
-# ==================== PART 7: INTERNSHIP RAG CHATBOT ROUTES ====================
+# ==================== PART 7: FRIDGECHEF RAG CHATBOT ROUTES ====================
 
 app.include_router(rag_router)
 

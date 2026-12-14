@@ -1,4 +1,4 @@
-"""CLI helper to upload an internship PDF or DOCX document into the FridgeChef RAG knowledge base."""
+"""CLI helper to ingest the FridgeChef DOCX knowledge base into the RAG vector store."""
 
 import argparse
 from pathlib import Path
@@ -6,50 +6,39 @@ import sys
 
 import httpx
 
-from rag.chunker import chunk_segments
-from rag.config import RagConfig
-from rag.embeddings import EmbeddingGenerator
-from rag.extractor import extract_document
-from rag.upload import save_uploaded_document
-from rag.vector_store import VectorStore
+from rag.config import DEFAULT_KB_PATH
+from rag.router import RagServiceContainer
 
 
-def upload_via_api(file_path: Path, api_url: str) -> None:
-    endpoint = f"{api_url.rstrip('/')}/rag/upload"
-    with file_path.open("rb") as fh:
-        files = {"file": (file_path.name, fh, "application/octet-stream")}
-        resp = httpx.post(endpoint, files=files, timeout=120.0)
+def ingest_via_api(file_path: Path | None, api_url: str) -> None:
+    endpoint = f"{api_url.rstrip('/')}/ingest"
+    if file_path is not None:
+        with file_path.open("rb") as fh:
+            files = {"file": (file_path.name, fh, "application/octet-stream")}
+            resp = httpx.post(endpoint, files=files, timeout=120.0)
+    else:
+        resp = httpx.post(endpoint, timeout=120.0)
+
     if resp.status_code >= 400:
-        raise RuntimeError(f"Upload failed ({resp.status_code}): {resp.text}")
+        raise RuntimeError(f"Ingest failed ({resp.status_code}): {resp.text}")
     print(resp.json())
 
 
-def upload_directly_to_store(file_path: Path) -> None:
-    config = RagConfig.from_env()
-    saved_path = save_uploaded_document(file_path.name, file_path.read_bytes(), config.upload_dir)
-    segments = extract_document(saved_path)
-    chunks = chunk_segments(segments)
-    embedder = EmbeddingGenerator(
-        provider=config.embedding_provider,
-        gemini_api_key=config.gemini_api_key,
-        gemini_model=config.gemini_embedding_model,
-    )
-    embeddings = embedder.embed_texts([c.text for c in chunks])
-    pages = [s.page for s in segments if s.page is not None]
-    page_count = max(pages) if pages else None
-    store = VectorStore(storage_dir=config.storage_dir)
-    status = store.replace_document(
-        chunks=chunks,
-        embeddings=embeddings,
-        filename=saved_path.name,
-        page_count=page_count,
-    )
+def ingest_locally(file_path: Path) -> None:
+    container = RagServiceContainer()
+    status = container.ingest_file(file_path)
     print(status.to_dict())
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Upload an internship PDF or DOCX to FridgeChef RAG.")
-    parser.add_argument("file", type=Path, help="Path to the internship .pdf or .docx file")
+    parser = argparse.ArgumentParser(description="Ingest FridgeChef knowledge document into ChromaDB.")
+    parser.add_argument(
+        "file",
+        nargs="?",
+        type=Path,
+        default=None,
+        help=f"Optional path to .docx/.pdf (defaults to {DEFAULT_KB_PATH.name})",
+    )
     parser.add_argument(
         "--url",
         default="http://127.0.0.1:8000",
@@ -58,18 +47,19 @@ def main() -> int:
     parser.add_argument(
         "--local",
         action="store_true",
-        help="Index directly into backend/rag_store without calling a running server",
+        help="Ingest directly into backend/rag_store without calling a running server",
     )
     args = parser.parse_args()
 
-    if not args.file.exists():
-        print(f"File not found: {args.file}", file=sys.stderr)
+    target = args.file or DEFAULT_KB_PATH
+    if not target.exists():
+        print(f"File not found: {target}", file=sys.stderr)
         return 1
 
     if args.local:
-        upload_directly_to_store(args.file)
+        ingest_locally(target)
     else:
-        upload_via_api(args.file, args.url)
+        ingest_via_api(args.file, args.url)
     return 0
 
 

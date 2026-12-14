@@ -1,4 +1,4 @@
-"""Text Chunking Module — Q&A-aware and sentence-aware chunking with metadata preservation."""
+"""Text Chunking Module — section-aware and sentence-aware chunking with metadata preservation."""
 
 from dataclasses import dataclass
 import re
@@ -20,13 +20,13 @@ class DocumentChunk:
 
 
 _QA_START_RE = re.compile(
-    r"^(?:Q(?:uestion)?\s*(?:\d+)?\s*[:.\-]\s+|\d+[.)]\s+.*\?)",
+    r"^(?:Q(?:uestion)?\s*(?:\d+)?\s*[:.\-]\s+|\d+[.)]\s+.*\?|User:\s+)",
     re.IGNORECASE,
 )
 
 
-def _split_into_qa_blocks(text: str) -> list[str]:
-    """Group Question + Answer lines together whenever Q&A patterns appear."""
+def _split_into_blocks(text: str) -> list[str]:
+    """Group Q&A/example pairs or paragraphs cleanly."""
     lines = text.splitlines()
     blocks: list[str] = []
     current: list[str] = []
@@ -54,7 +54,6 @@ def _split_into_qa_blocks(text: str) -> list[str]:
             blocks.append(block_text)
 
     if not saw_qa:
-        # Fall back to paragraph blocks separated by blank lines
         para_blocks = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
         return para_blocks or [text.strip()]
     return blocks
@@ -78,7 +77,6 @@ def _split_long_block(block: str, max_chars: int, overlap_chars: int) -> list[st
         if current and current_len + add_len > max_chars:
             joined = " ".join(current).strip()
             chunks.append(joined)
-            # Carry tail overlap
             overlap_buf: list[str] = []
             overlap_len = 0
             for prev in reversed(current):
@@ -109,17 +107,17 @@ def _split_long_block(block: str, max_chars: int, overlap_chars: int) -> list[st
 def chunk_segments(
     segments: list[ExtractedSegment],
     max_chars: int = 900,
-    overlap_chars: int = 150,
+    overlap_chars: int = 120,
     min_chars: int = 15,
 ) -> list[DocumentChunk]:
-    """Convert extracted document segments into meaningful, metadata-tagged chunks."""
+    """Convert extracted document segments into meaningful, section-labeled chunks."""
     chunks: list[DocumentChunk] = []
     chunk_index = 0
 
     for seg in segments:
-        blocks = _split_into_qa_blocks(seg.text)
+        section_name = (seg.section or "General").strip()
+        blocks = _split_into_blocks(seg.text)
 
-        # Merge very short adjacent paragraphs in non-Q&A sections, while keeping distinct Q&As intact
         merged_blocks: list[str] = []
         for block in blocks:
             if (
@@ -137,13 +135,19 @@ def chunk_segments(
                 cleaned = piece.strip()
                 if len(cleaned) < min_chars:
                     continue
+                # Include section header inside chunk text so recipe/section names improve semantic embeddings
+                labeled_text = (
+                    f"{section_name}\n{cleaned}"
+                    if section_name and not cleaned.lower().startswith(section_name.lower())
+                    else cleaned
+                )
                 chunks.append(
                     DocumentChunk(
                         chunk_id=f"chunk_{chunk_index:04d}",
-                        text=cleaned,
+                        text=labeled_text,
                         source_file=seg.source_file,
                         page=seg.page,
-                        section=seg.section or "General",
+                        section=section_name,
                         chunk_index=chunk_index,
                     )
                 )

@@ -9,7 +9,7 @@ import chromadb
 
 from rag.chunker import DocumentChunk
 
-COLLECTION_NAME = "internship_kb"
+COLLECTION_NAME = "fridgechef_kb"
 
 
 @dataclass(frozen=True)
@@ -27,7 +27,7 @@ class RetrievedChunk:
 
 @dataclass(frozen=True)
 class VectorStoreStatus:
-    """Current state of the internship knowledge base vector store."""
+    """Current state of the FridgeChef knowledge base vector store."""
 
     document_loaded: bool
     chunk_count: int
@@ -43,7 +43,7 @@ class VectorStoreStatus:
 
 
 class VectorStore:
-    """ChromaDB-backed vector store dedicated exclusively to the uploaded internship document."""
+    """ChromaDB-backed vector store dedicated to the FridgeChef knowledge base."""
 
     def __init__(self, storage_dir: Optional[Path] = None) -> None:
         self.storage_dir = storage_dir
