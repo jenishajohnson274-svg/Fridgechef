@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import re
 from typing import Any, Literal, Optional
 
-from rag.answer_generator import GeminiRagLLM, format_chunk_citation
+from rag.answer_generator import GeminiRagLLM, LLMGenerationError, format_chunk_citation
 from rag.config import (
     KB_NOT_READY_RESPONSE,
     NOT_FOUND_IN_KB_RESPONSE,
@@ -67,6 +67,14 @@ _OUT_OF_SCOPE_PATTERNS = [
 
 _FOLLOWUP_RE = re.compile(
     r"\b(?:it|this|that|them|those|same|more|steps|ingredients|store\s+it|how\s+long)\b",
+    re.IGNORECASE,
+)
+
+_COOKING_INTENT_RE = re.compile(
+    r"\b(?:recipes?|receipes?|reciepes?|cook(?:ing)?|dish(?:es)?|meals?|foods?|ingredients?|"
+    r"pantry|fridge|leftovers?|stor(?:e|age)|spoil(?:ed|age)?|substitut(?:e|ion)|"
+    r"tomato(?:es)?|onion|potato(?:es)?|rice|chutney|stir[- ]?fry|spinach|egg|curry|"
+    r"breakfast|lunch|dinner|snack|thakkali|venkayam|samayal|micham)\b",
     re.IGNORECASE,
 )
 
@@ -198,6 +206,35 @@ class AgentController:
         self.llm = llm
         self.config = config
 
+    def _build_kb_fallback_response(
+        self,
+        candidate_chunks: list[RetrievedChunk],
+        active_filename: Optional[str],
+        top_score: float,
+    ) -> AgentResponse:
+        """Serve the top matched FridgeChef KB chunk cleanly when the Gemini API is temporarily unavailable."""
+        top_chunk = candidate_chunks[0]
+        reply = f"Here's a suggestion from FridgeChef ({top_chunk.section}):\n\n{top_chunk.text.strip()}"
+        sources_payload = [
+            {
+                "chunk_id": top_chunk.chunk_id,
+                "source_file": top_chunk.source_file,
+                "page": top_chunk.page,
+                "section": top_chunk.section,
+                "score": top_chunk.score,
+                "citation": format_chunk_citation(top_chunk),
+            }
+        ]
+        return AgentResponse(
+            reply=reply,
+            status="answered",
+            document_loaded=True,
+            active_document=active_filename,
+            top_score=top_score,
+            sources=sources_payload,
+            gatekeeper_reason="Served grounded FridgeChef KB fallback during temporary LLM unavailability.",
+        )
+
     def _is_obviously_out_of_scope(self, question: str) -> bool:
         return any(pattern.search(question) for pattern in _OUT_OF_SCOPE_PATTERNS)
 
@@ -310,18 +347,32 @@ class AgentController:
             c
             for c in retrieval.chunks
             if c.score >= max(0.15, self.config.similarity_threshold - 0.05)
-            and not c.section.startswith("11.")
+            and not c.section.startswith(("9.", "10.", "11."))
         ]
         if not candidate_chunks and retrieval.chunks:
-            candidate_chunks = [c for c in retrieval.chunks[:3] if not c.section.startswith("11.")]
+            candidate_chunks = [
+                c for c in retrieval.chunks[:3] if not c.section.startswith(("9.", "10.", "11."))
+            ]
 
         if not candidate_chunks or retrieval.top_score < self.config.similarity_threshold:
             # Verify via LLM scope check if unsure whether query is conversational, out-of-scope, or missing recipe
-            verdict = self.llm.verify_scope_and_sufficiency(
-                cleaned,
-                retrieval.chunks[:3],
-                history=history,
-            )
+            try:
+                verdict = self.llm.verify_scope_and_sufficiency(
+                    cleaned,
+                    retrieval.chunks[:3],
+                    history=history,
+                )
+            except LLMGenerationError:
+                fallback_chunks = candidate_chunks or [
+                    c for c in retrieval.chunks if not c.section.startswith(("9.", "10.", "11."))
+                ]
+                if fallback_chunks and _COOKING_INTENT_RE.search(cleaned):
+                    return self._build_kb_fallback_response(
+                        candidate_chunks=fallback_chunks,
+                        active_filename=retrieval.active_filename,
+                        top_score=retrieval.top_score,
+                    )
+                raise
             if getattr(verdict, "is_conversational", False):
                 reply = self._generate_conversational_reply(cleaned, history=history)
                 return AgentResponse(
@@ -354,11 +405,20 @@ class AgentController:
             )
 
         # 4. Strict LLM scope & sufficiency verification on retrieved chunks
-        verdict = self.llm.verify_scope_and_sufficiency(
-            cleaned,
-            candidate_chunks,
-            history=history,
-        )
+        try:
+            verdict = self.llm.verify_scope_and_sufficiency(
+                cleaned,
+                candidate_chunks,
+                history=history,
+            )
+        except LLMGenerationError:
+            if _COOKING_INTENT_RE.search(cleaned):
+                return self._build_kb_fallback_response(
+                    candidate_chunks=candidate_chunks,
+                    active_filename=retrieval.active_filename,
+                    top_score=retrieval.top_score,
+                )
+            raise
         if getattr(verdict, "is_conversational", False):
             reply = self._generate_conversational_reply(cleaned, history=history)
             return AgentResponse(
@@ -397,12 +457,21 @@ class AgentController:
         coverage_mode: Literal["full", "partial"] = (
             "partial" if verdict.coverage == "partial" else "full"
         )
-        answer = self.llm.generate_answer(
-            question=cleaned,
-            relevant_chunks=verified_chunks,
-            coverage=coverage_mode,
-            history=history,
-        )
+        try:
+            answer = self.llm.generate_answer(
+                question=cleaned,
+                relevant_chunks=verified_chunks,
+                coverage=coverage_mode,
+                history=history,
+            )
+        except LLMGenerationError:
+            if _COOKING_INTENT_RE.search(cleaned):
+                return self._build_kb_fallback_response(
+                    candidate_chunks=verified_chunks,
+                    active_filename=retrieval.active_filename,
+                    top_score=retrieval.top_score,
+                )
+            raise
 
         sources_payload = [
             {
