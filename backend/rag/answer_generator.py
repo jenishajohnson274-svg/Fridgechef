@@ -83,7 +83,7 @@ class GeminiRagLLM:
     """Handles strict FridgeChef scope verification and document-grounded answer generation."""
 
     DEFAULT_MODEL = "gemini-3.5-flash-lite"
-    FALLBACK_MODELS = ("gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-2.5-flash")
+    FALLBACK_MODELS = ("gemini-3.5-flash-lite", "gemini-3.6-flash")
 
     def __init__(self, api_key: str, model: str = DEFAULT_MODEL) -> None:
         self.api_key = api_key.strip()
@@ -118,6 +118,7 @@ class GeminiRagLLM:
     def _generate_with_model_fallback(self, contents: str, config: types.GenerateContentConfig):
         client = self._get_client()
         last_exc: Optional[Exception] = None
+        saw_unavailable = False
         for model_name in self._candidate_models():
             try:
                 return client.models.generate_content(
@@ -127,15 +128,20 @@ class GeminiRagLLM:
                 )
             except Exception as exc:
                 if self._is_retryable_model_error(exc):
+                    msg_upper = str(exc).upper()
+                    if any(tok in msg_upper for tok in ("503", "UNAVAILABLE", "429", "RESOURCE_EXHAUSTED", "HIGH DEMAND")):
+                        saw_unavailable = True
                     last_exc = exc
                     continue
                 raise
         assert last_exc is not None
-        if "503" in str(last_exc) or "UNAVAILABLE" in str(last_exc).upper():
+        if saw_unavailable:
             raise LLMGenerationError(
                 "The AI model is temporarily experiencing high demand. Please try again in a few seconds."
             ) from last_exc
-        raise last_exc
+        raise LLMGenerationError(
+            "The configured AI model is currently unavailable. Please try again in a moment."
+        ) from last_exc
 
     def is_configured(self) -> bool:
         return bool(self.api_key)
