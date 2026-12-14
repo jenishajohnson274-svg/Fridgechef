@@ -98,6 +98,23 @@ class GeminiRagLLM:
                 seen.append(m)
         return seen
 
+    @staticmethod
+    def _is_retryable_model_error(exc: Exception) -> bool:
+        msg = str(exc).upper()
+        return any(
+            token in msg
+            for token in (
+                "404",
+                "NOT_FOUND",
+                "503",
+                "UNAVAILABLE",
+                "429",
+                "RESOURCE_EXHAUSTED",
+                "HIGH DEMAND",
+                "OVERLOADED",
+            )
+        )
+
     def _generate_with_model_fallback(self, contents: str, config: types.GenerateContentConfig):
         client = self._get_client()
         last_exc: Optional[Exception] = None
@@ -109,12 +126,15 @@ class GeminiRagLLM:
                     config=config,
                 )
             except Exception as exc:
-                msg = str(exc)
-                if "404" in msg or "NOT_FOUND" in msg:
+                if self._is_retryable_model_error(exc):
                     last_exc = exc
                     continue
                 raise
         assert last_exc is not None
+        if "503" in str(last_exc) or "UNAVAILABLE" in str(last_exc).upper():
+            raise LLMGenerationError(
+                "The AI model is temporarily experiencing high demand. Please try again in a few seconds."
+            ) from last_exc
         raise last_exc
 
     def is_configured(self) -> bool:
@@ -192,7 +212,7 @@ class GeminiRagLLM:
             )
             raw_text = (response.text or "").strip()
             parsed = json.loads(raw_text)
-        except LLMConfigurationError:
+        except (LLMConfigurationError, LLMGenerationError):
             raise
         except Exception as exc:
             raise LLMGenerationError(f"Gatekeeper verification failed: {exc}") from exc
@@ -260,7 +280,7 @@ class GeminiRagLLM:
                 ),
             )
             answer = (response.text or "").strip()
-        except LLMConfigurationError:
+        except (LLMConfigurationError, LLMGenerationError):
             raise
         except Exception as exc:
             raise LLMGenerationError(f"Conversational response failed: {exc}") from exc
@@ -323,7 +343,7 @@ class GeminiRagLLM:
                 ),
             )
             answer = (response.text or "").strip()
-        except LLMConfigurationError:
+        except (LLMConfigurationError, LLMGenerationError):
             raise
         except Exception as exc:
             raise LLMGenerationError(f"Answer generation failed: {exc}") from exc
