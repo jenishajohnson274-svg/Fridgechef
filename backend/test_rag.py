@@ -451,3 +451,19 @@ def test_gemini_conversational_prompt_and_followup_history(tmp_path: Path):
     second_call = mock_client.models.generate_content.call_args_list[1]
     assert "I'm doing great, thanks for asking!" in second_call.kwargs["contents"]
     assert second_call.kwargs["config"].system_instruction == CHATBOT_CONVERSATIONAL_SYSTEM_PROMPT
+
+
+def test_gemini_model_fallback_on_503_unavailable():
+    configured = GeminiRagLLM(api_key="fake-key", model="gemini-3.5-flash-lite")
+    mock_client = MagicMock()
+    mock_client.models.generate_content.side_effect = [
+        RuntimeError("503 UNAVAILABLE. {'error': {'code': 503, 'message': 'This model is currently experiencing high demand.'}}"),
+        SimpleNamespace(text="Hello! 😊 How is your day going?"),
+    ]
+    configured._client = mock_client
+
+    reply = configured.generate_conversational_reply("Hello")
+    assert "Hello!" in reply
+    assert mock_client.models.generate_content.call_count == 2
+    assert mock_client.models.generate_content.call_args_list[0].kwargs["model"] == "gemini-3.5-flash-lite"
+    assert mock_client.models.generate_content.call_args_list[1].kwargs["model"] == "gemini-2.5-flash-lite"
