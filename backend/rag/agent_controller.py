@@ -70,6 +70,120 @@ _FOLLOWUP_RE = re.compile(
     re.IGNORECASE,
 )
 
+_GREETING_ATOM = (
+    r"(?:"
+    r"h+i+|hey+(?:\s+there)?|hello+(?:\s+there)?|"
+    r"good\s+morning|gm|good\s+afternoon|good\s+evening|good\s+night|greetings|"
+    r"how\s+are\s+(?:you|u)(?:\s+doing)?|how\s+r\s+u|how(?:'?s|\s+is)\s+(?:it\s+going|everything)|"
+    r"what(?:'?s|\s+is)\s+up|wassup|sup|how\s+do\s+you\s+do|"
+    r"thanks?(?:\s+you|\s+a\s+lot|\s+so\s+much)?|thank\s+you(?:\s+so\s+much|\s+very\s+much)?|thx|tysm|"
+    r"bye+|good\s*bye|see\s+y(?:ou|a)(?:\s+soon|\s+later)?|take\s+care|"
+    r"vanakkam|kaalai\s+vanakkam|maalai\s+vanakkam|"
+    r"ep+adi\s+iruk+(?:a|inga|eenga|keenga)|epdi\s+iruk+(?:a|inga|eenga|keenga)|"
+    r"nalla\s+iruk+(?:iya|inga|eenga)|nandri|"
+    r"வணக்கம்|காலை\s+வணக்கம்|மாலை\s+வணக்கம்|எப்படி\s+இருக்கீங்க|எப்படி\s+இருக்க|நலமா|நன்றி"
+    r")"
+)
+
+_PURE_CONVERSATIONAL_RE = re.compile(
+    rf"^\s*{_GREETING_ATOM}(?:(?:\s*[,!&]+\s*|\s+and\s+|\s+){_GREETING_ATOM})?\s*[!?.]*\s*$",
+    re.IGNORECASE | re.UNICODE,
+)
+_EXACT_GOOD_MORNING_RE = re.compile(r"^(?:good\s+morning|gm)$", re.IGNORECASE)
+_EXACT_HI_RE = re.compile(r"^(?:h+i+|hey+)(?:\s+there)?$", re.IGNORECASE)
+
+_EXACT_GOOD_MORNING_REPLY = "Good morning! 🌞 Hope you have a wonderful day!"
+_EXACT_HI_REPLY = "Hey! 👋 How can I help you today?"
+
+
+def _strip_greeting_punctuation(text: str) -> str:
+    return re.sub(r"[!?.,;:\"']+", " ", text).strip()
+
+
+def _is_pure_conversational(text: str) -> bool:
+    cleaned = re.sub(r"\s+", " ", (text or "")).strip()
+    if not cleaned:
+        return False
+    return bool(_PURE_CONVERSATIONAL_RE.fullmatch(_strip_greeting_punctuation(cleaned)))
+
+
+def _fallback_conversational_reply(
+    text: str,
+    history: Optional[list[dict[str, Any]]] = None,
+) -> str:
+    """Return a warm, natural, language-matched reply for greetings and small talk."""
+    norm = re.sub(r"\s+", " ", _strip_greeting_punctuation(text)).strip().lower()
+
+    if "காலை வணக்கம்" in text:
+        return "காலை வணக்கம்! 🌞 இந்த நாள் இனிய நாளாக அமைய வாழ்த்துக்கள்!"
+    if "மாலை வணக்கம்" in text:
+        return "மாலை வணக்கம்! 🌆 இனிய மாலைப் பொழுதாக அமையட்டும்!"
+    if "வணக்கம்" in text:
+        return "வணக்கம்! 😊 எப்படி இருக்கீங்க? இன்று என்ன பேசலாம்?"
+    if "எப்படி இருக்க" in text or "நலமா" in text:
+        return "நான் நலமாக இருக்கிறேன், நன்றி! 😊 நீங்க எப்படி இருக்கீங்க?"
+    if "நன்றி" in text:
+        return "பரவாயில்லை! 😊 எப்போது வேண்டுமானாலும் பேசலாம்."
+
+    if "kaalai vanakkam" in norm:
+        return "Kaalai vanakkam! 🌞 Nalla naalaga amaiyattum!"
+    if "maalai vanakkam" in norm:
+        return "Maalai vanakkam! 🌆 Iniya maalai vanakkam!"
+    if "vanakkam" in norm:
+        return "Vanakkam! 😊 Epdi irukinga? Iniku enna vishayam?"
+    if any(k in norm for k in ("eppadi iruk", "epadi iruk", "epdi iruk", "nalla iruk")):
+        return "Naan romba nalla iruken, nandri! 😊 Neenga epdi irukinga?"
+    if "nandri" in norm:
+        return "Paravailla! 😊 Eppo venalum kelunga."
+
+    has_how_are_you = bool(
+        re.search(
+            r"\b(?:how\s+are\s+(?:you|u)|how\s+r\s+u|how(?:'?s|\s+is)\s+(?:it\s+going|everything)|how\s+do\s+you\s+do)\b",
+            norm,
+        )
+    )
+    has_morning = "good morning" in norm or re.fullmatch(r"gm", norm) is not None
+    has_afternoon = "good afternoon" in norm
+    has_evening = "good evening" in norm
+    has_night = "good night" in norm
+    has_hello = bool(re.search(r"\bhello+\b", norm))
+    has_hi = bool(re.search(r"\b(?:h+i+|hey+)\b", norm))
+
+    if has_how_are_you:
+        if has_morning:
+            return "Good morning! 🌞 I'm doing great, thanks for asking! How are you doing today?"
+        if has_afternoon:
+            return "Good afternoon! ☀️ I'm doing well, thanks for asking! How is your day going?"
+        if has_evening:
+            return "Good evening! 🌆 I'm doing great, thanks for asking! How has your day been?"
+        if has_hello:
+            return "Hello! 😊 I'm doing great, thanks for asking! How are you doing today?"
+        if has_hi:
+            return "Hey! 👋 I'm doing great, thanks for asking! How are you today?"
+        return "I'm doing great, thanks for asking! 😊 How are you doing today?"
+
+    if has_morning:
+        return _EXACT_GOOD_MORNING_REPLY
+    if has_afternoon:
+        return "Good afternoon! ☀️ Hope your day is going well!"
+    if has_evening:
+        return "Good evening! 🌆 Hope you're having a relaxing evening!"
+    if has_night:
+        return "Good night! 🌙 Sleep well and take care!"
+    if has_hello:
+        if history:
+            return "Hello again! 😊 What's on your mind?"
+        return "Hello! 😊 Lovely to hear from you! How's your day going?"
+    if has_hi:
+        return _EXACT_HI_REPLY
+    if re.search(r"\b(?:what'?s\s+up|whats\s+up|wassup|sup)\b", norm):
+        return "Not much, just here and ready to chat! 😊 What's on your mind?"
+    if re.search(r"\b(?:thanks?|thank\s+you|thx|tysm)\b", norm):
+        return "You're welcome! 😊 Happy to help anytime."
+    if re.search(r"\b(?:bye+|good\s*bye|see\s+y(?:ou|a)|take\s+care)\b", norm):
+        return "Bye! 👋 Take care and have a great day!"
+    return _EXACT_HI_REPLY
+
 
 class AgentController:
     """Strict gatekeeper managing scope checks, retrieval, sufficiency verification, and generation."""
@@ -87,6 +201,26 @@ class AgentController:
     def _is_obviously_out_of_scope(self, question: str) -> bool:
         return any(pattern.search(question) for pattern in _OUT_OF_SCOPE_PATTERNS)
 
+    def _generate_conversational_reply(
+        self,
+        question: str,
+        history: Optional[list[dict[str, Any]]] = None,
+    ) -> str:
+        norm = re.sub(r"\s+", " ", _strip_greeting_punctuation(question)).strip()
+        if _EXACT_GOOD_MORNING_RE.fullmatch(norm):
+            return _EXACT_GOOD_MORNING_REPLY
+        if _EXACT_HI_RE.fullmatch(norm):
+            return _EXACT_HI_REPLY
+
+        if self.llm.is_configured() and hasattr(self.llm, "generate_conversational_reply"):
+            try:
+                reply = self.llm.generate_conversational_reply(question, history=history)
+                if reply and reply.strip():
+                    return reply.strip()
+            except Exception:
+                pass
+        return _fallback_conversational_reply(question, history=history)
+
     def _build_retrieval_query(
         self,
         question: str,
@@ -98,8 +232,14 @@ class AgentController:
         for turn in reversed(history):
             if str(turn.get("role", "")).lower() == "user":
                 prev_text = str(turn.get("text", "")).strip()
-                if prev_text and not self._is_obviously_out_of_scope(prev_text):
+                if (
+                    prev_text
+                    and not _is_pure_conversational(prev_text)
+                    and not self._is_obviously_out_of_scope(prev_text)
+                ):
                     return f"{prev_text} — {question}"
+                if _is_pure_conversational(prev_text):
+                    continue
                 break
         return question
 
@@ -119,6 +259,20 @@ class AgentController:
                 top_score=0.0,
                 sources=[],
                 gatekeeper_reason="Empty or too-short question.",
+            )
+
+        # 0. Natural greeting & small-talk handling (no forced cooking or repeated intro)
+        if _is_pure_conversational(cleaned):
+            store_status = self.retriever.vector_store.get_status()
+            reply = self._generate_conversational_reply(cleaned, history=history)
+            return AgentResponse(
+                reply=reply,
+                status="answered",
+                document_loaded=store_status.document_loaded,
+                active_document=store_status.filename,
+                top_score=1.0,
+                sources=[],
+                gatekeeper_reason="Natural greeting or conversational message.",
             )
 
         # 1. Strict domain gate: block clearly unrelated topics (politics, coding, internships, jokes)
@@ -162,12 +316,23 @@ class AgentController:
             candidate_chunks = [c for c in retrieval.chunks[:3] if not c.section.startswith("11.")]
 
         if not candidate_chunks or retrieval.top_score < self.config.similarity_threshold:
-            # Verify via LLM scope check if unsure whether query is out-of-scope vs missing recipe
+            # Verify via LLM scope check if unsure whether query is conversational, out-of-scope, or missing recipe
             verdict = self.llm.verify_scope_and_sufficiency(
                 cleaned,
                 retrieval.chunks[:3],
                 history=history,
             )
+            if getattr(verdict, "is_conversational", False):
+                reply = self._generate_conversational_reply(cleaned, history=history)
+                return AgentResponse(
+                    reply=reply,
+                    status="answered",
+                    document_loaded=True,
+                    active_document=retrieval.active_filename,
+                    top_score=retrieval.top_score,
+                    sources=[],
+                    gatekeeper_reason=verdict.reason or "Conversational follow-up message.",
+                )
             if not verdict.in_scope:
                 return AgentResponse(
                     reply=OUT_OF_SCOPE_RESPONSE,
@@ -194,6 +359,17 @@ class AgentController:
             candidate_chunks,
             history=history,
         )
+        if getattr(verdict, "is_conversational", False):
+            reply = self._generate_conversational_reply(cleaned, history=history)
+            return AgentResponse(
+                reply=reply,
+                status="answered",
+                document_loaded=True,
+                active_document=retrieval.active_filename,
+                top_score=retrieval.top_score,
+                sources=[],
+                gatekeeper_reason=verdict.reason or "Conversational follow-up message.",
+            )
         if not verdict.in_scope:
             return AgentResponse(
                 reply=OUT_OF_SCOPE_RESPONSE,
