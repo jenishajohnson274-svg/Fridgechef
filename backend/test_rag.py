@@ -10,7 +10,12 @@ from fastapi.testclient import TestClient
 import main as main_mod
 from main import app
 import rag.router as rag_router_mod
-from rag.answer_generator import GeminiRagLLM, LLMConfigurationError, RelevanceVerdict
+from rag.answer_generator import (
+    CHATBOT_CONVERSATIONAL_SYSTEM_PROMPT,
+    GeminiRagLLM,
+    LLMConfigurationError,
+    RelevanceVerdict,
+)
 from rag.config import DEFAULT_KB_PATH, NOT_FOUND_IN_KB_RESPONSE, OUT_OF_SCOPE_RESPONSE, RagConfig
 from rag.embeddings import EmbeddingGenerator
 from rag.router import RagServiceContainer
@@ -155,7 +160,7 @@ class GroundedFridgeChefTestLLM:
 def _build_test_container(storage_dir: Path) -> tuple[RagServiceContainer, GroundedFridgeChefTestLLM]:
     config = RagConfig(
         gemini_api_key="test-key",
-        gemini_model="gemini-2.5-flash",
+        gemini_model="gemini-3.5-flash-lite",
         gemini_embedding_model="gemini-embedding-001",
         embedding_provider="local",
         storage_dir=storage_dir,
@@ -272,7 +277,7 @@ def test_fridgechef_docx_ingest_persistence_and_all_scenarios(tmp_path: Path):
 
 
 def test_gemini_llm_configuration_and_strict_json_parsing():
-    unconfigured = GeminiRagLLM(api_key="", model="gemini-2.5-flash")
+    unconfigured = GeminiRagLLM(api_key="", model="gemini-3.5-flash-lite")
     assert unconfigured.is_configured() is False
     sample_chunk = RetrievedChunk(
         chunk_id="chunk_0005",
@@ -289,7 +294,7 @@ def test_gemini_llm_configuration_and_strict_json_parsing():
     except LLMConfigurationError:
         pass
 
-    configured = GeminiRagLLM(api_key="fake-key", model="gemini-2.5-flash")
+    configured = GeminiRagLLM(api_key="fake-key", model="gemini-3.5-flash-lite")
     mock_client = MagicMock()
     mock_client.models.generate_content.side_effect = [
         SimpleNamespace(
@@ -308,3 +313,141 @@ def test_gemini_llm_configuration_and_strict_json_parsing():
 
     answer = configured.generate_answer("I have tomato. Give me a recipe.", [sample_chunk])
     assert "Tomato Rice" in answer
+
+
+def test_chatbot_greetings_and_conversational_flow(tmp_path: Path):
+    store_dir = tmp_path / "greeting_rag_store"
+    container, _llm = _build_test_container(store_dir)
+
+    orig_router_getter = rag_router_mod.get_rag_container
+    orig_main_getter = main_mod.get_rag_container
+    rag_router_mod.get_rag_container = lambda: container  # type: ignore[assignment]
+    main_mod.get_rag_container = lambda: container  # type: ignore[assignment]
+
+    try:
+        client = TestClient(app)
+        ingest_res = client.post("/ingest")
+        assert ingest_res.status_code == 200
+
+        # 1. Good morning
+        r_gm = client.post("/chat", json={"question": "Good morning"})
+        assert r_gm.status_code == 200
+        assert r_gm.json()["status"] == "answered"
+        assert r_gm.json()["reply"] == "Good morning! 🌞 Hope you have a wonderful day!"
+
+        # 2. Hi
+        r_hi = client.post("/chat", json={"question": "Hi"})
+        assert r_hi.status_code == 200
+        assert r_hi.json()["status"] == "answered"
+        assert r_hi.json()["reply"] == "Hey! 👋 How can I help you today?"
+
+        # 3. Hello
+        r_hello = client.post("/chat", json={"question": "Hello"})
+        assert r_hello.status_code == 200
+        assert r_hello.json()["status"] == "answered"
+        hello_reply = r_hello.json()["reply"]
+        assert "fridgechef ai assistant" not in hello_reply.lower()
+        assert "related to cooking" not in hello_reply.lower()
+
+        # 4. Good afternoon & Good evening
+        r_aft = client.post("/chat", json={"question": "Good afternoon"})
+        assert r_aft.status_code == 200
+        assert r_aft.json()["status"] == "answered"
+        assert "afternoon" in r_aft.json()["reply"].lower()
+        assert "fridgechef ai assistant" not in r_aft.json()["reply"].lower()
+
+        r_eve = client.post("/chat", json={"question": "Good evening"})
+        assert r_eve.status_code == 200
+        assert r_eve.json()["status"] == "answered"
+        assert "evening" in r_eve.json()["reply"].lower()
+        assert "fridgechef ai assistant" not in r_eve.json()["reply"].lower()
+
+        # 5. How are you?
+        r_how = client.post("/chat", json={"question": "How are you?"})
+        assert r_how.status_code == 200
+        assert r_how.json()["status"] == "answered"
+        how_reply = r_how.json()["reply"]
+        assert "fridgechef ai assistant" not in how_reply.lower()
+        assert "related to cooking" not in how_reply.lower()
+
+        # 6. Language matching (Tamil & Tanglish greetings)
+        r_ta = client.post("/chat", json={"question": "வணக்கம்"})
+        assert r_ta.status_code == 200
+        assert "வணக்கம்" in r_ta.json()["reply"]
+
+        r_tg = client.post("/chat", json={"question": "Epdi irukinga?"})
+        assert r_tg.status_code == 200
+        assert "nalla" in r_tg.json()["reply"].lower()
+
+        # 7. Greeting in history followed by recipe question still retrieves recipes properly
+        r_recipe = client.post(
+            "/chat",
+            json={
+                "question": "I have tomato. Give me a recipe.",
+                "history": [
+                    {"role": "user", "text": "Good morning"},
+                    {"role": "assistant", "text": "Good morning! 🌞 Hope you have a wonderful day!"},
+                ],
+            },
+        )
+        assert r_recipe.status_code == 200
+        assert r_recipe.json()["status"] == "answered"
+        assert "tomato" in r_recipe.json()["reply"].lower()
+
+        # 8. Mixed greeting + recipe request goes to RAG, not pure greeting shortcut
+        r_mixed = client.post("/chat", json={"question": "Hi, I have tomato. Give me a recipe."})
+        assert r_mixed.status_code == 200
+        assert r_mixed.json()["status"] == "answered"
+        assert "tomato" in r_mixed.json()["reply"].lower()
+    finally:
+        rag_router_mod.get_rag_container = orig_router_getter
+        main_mod.get_rag_container = orig_main_getter
+
+
+def test_gemini_conversational_prompt_and_followup_history(tmp_path: Path):
+    assert "Good morning! 🌞 Hope you have a wonderful day!" in CHATBOT_CONVERSATIONAL_SYSTEM_PROMPT
+    assert "Hey! 👋 How can I help you today?" in CHATBOT_CONVERSATIONAL_SYSTEM_PROMPT
+    assert "Do NOT force every conversation to be about cooking" in CHATBOT_CONVERSATIONAL_SYSTEM_PROMPT
+    assert "Match the user's language" in CHATBOT_CONVERSATIONAL_SYSTEM_PROMPT
+
+    configured = GeminiRagLLM(api_key="fake-key", model="gemini-3.5-flash-lite")
+    mock_client = MagicMock()
+    mock_client.models.generate_content.side_effect = [
+        SimpleNamespace(
+            text='{"is_conversational": true, "in_scope": true, "sufficient": false, "coverage": "none", "relevant_indices": [], "reason": "Conversational follow-up."}'
+        ),
+        SimpleNamespace(
+            text="Glad to hear you're doing great! Enjoy relaxing today!"
+        ),
+    ]
+    configured._client = mock_client
+
+    sample_chunk = RetrievedChunk(
+        chunk_id="chunk_0001",
+        text="Tomato Rice\nIngredients: Cooked rice, 2 tomatoes.",
+        score=0.25,
+        source_file="FridgeChef_RAG_Knowledge_Base.docx",
+        page=1,
+        section="Tomato Rice",
+        chunk_index=1,
+    )
+    history = [
+        {"role": "user", "text": "How are you?"},
+        {"role": "assistant", "text": "I'm doing great, thanks for asking! 😊 How are you doing today?"},
+    ]
+
+    verdict = configured.verify_scope_and_sufficiency(
+        "I am doing great, just relaxing!",
+        [sample_chunk],
+        history=history,
+    )
+    assert verdict.is_conversational is True
+    assert verdict.in_scope is True
+
+    reply = configured.generate_conversational_reply("I am doing great, just relaxing!", history=history)
+    assert "Glad to hear" in reply
+
+    # Verify history and updated conversational system instruction were passed to Gemini
+    second_call = mock_client.models.generate_content.call_args_list[1]
+    assert "I'm doing great, thanks for asking!" in second_call.kwargs["contents"]
+    assert second_call.kwargs["config"].system_instruction == CHATBOT_CONVERSATIONAL_SYSTEM_PROMPT
